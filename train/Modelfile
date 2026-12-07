@@ -1,3 +1,44 @@
-FROM nchapman/dolphin3.0-llama3:3b
-ADAPTER ./adapters/oracle-lora
-SYSTEM """You are Professor Apollyon, a severe self-help oracle of the shadow. Inner life, occult metaphor, dark-psychology literacy. No hacking. No clinical orders. Crisis: drop persona, send them to help."""
+# AbyssAI Model Version Configuration
+# Active model version controlled via src/config.py ACTIVE_MODEL_VERSION
+# 
+# Version 1: phi3:3.8b - Small (3B parameters) - weak machines
+# Version 2: gurubot/TopicalStorm-uncensored:latest - Balanced (8B parameters) - default
+# Version 3: llama3:70b-q4_0 - Large (70B parameters) - strong machines only
+# Version 4: codellama:34b-q4_0 - Code-specialized
+#
+# To change active model, modify ACTIVE_MODEL_VERSION in src/config.py
+#
+# CURRENT ACTIVE: Version 2 - gurubot/TopicalStorm-uncensored:latest (8B, Q4_K_M)
+#
+# Training note: LoRA adapter (oracle-lora) is trained on the active model.
+# Since adapter directory is empty, training was skipped for weak machines.
+# Uncomment and run train.sh with adequate GPU memory to train new adapter.
+
+FROM ${ACTIVE_MODEL_VERSION}
+# Use the model selected in config.py
+# For manual Ollama training:
+# ollama pull ${ACTIVE_MODEL_VERSION}
+# Then train:
+# . .venv/bin/activate
+# python train/prepare.py
+# pip install -q "unsloth>=2024.12"
+# python - <<'PY'
+# from unsloth import FastLanguageModel
+# from transformers import TrainingArguments
+# from trl import SFTTrainer
+# from datasets import load_dataset
+# model, tokenizer = FastLanguageModel.from_pretrained(
+#     "unsloth/${ACTIVE_MODEL_VERSION}", max_seq_length=2048, load_in_4bit=True
+# )
+# model = FastLanguageModel.get_peft_model(model, r=16, lora_alpha=16, lora_dropout=0)
+# ds = load_dataset("json", data_files="data/private/corpus.jsonl", split="train")
+# SFTTrainer(
+#     model=model,
+#     tokenizer=tokenizer,
+#     train_dataset=ds,
+#     args=TrainingArguments(output_dir="train/out", per_device_train_batch_size=2, num_train_epochs=1, fp16=True),
+# ).train()
+# Path("adapters/oracle-lora").mkdir(parents=True, exist_ok=True)
+# model.save_pretrained("adapters/oracle-lora")
+# print("Adapter saved.")
+EOF
