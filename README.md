@@ -6,38 +6,55 @@ He works where psyche, shadow, and the subconscious meet occult art and the high
 
 ---
 
-## 🧠 Models & Agent — Open Source Forever
+## 🧠 Models & Agent — Open Source Forever (Versioned)
 
-All models and the Professor Apollyon Oracle agent run **locally on your desktop GUI**. Open source. No subscriptions. No API keys required for local operation.
+AbyssAI supports **4 uncensored model tiers** selected via `ACTIVE_MODEL_VERSION` in `src/config.py`. All models run locally on your desktop via Ollama. No subscriptions. No API keys required for local operation.
 
-| Model | Size | VRAM | Access |
-|-------|------|------|--------|
-| **Dolphin 3B** | 3B | ~2 GB | Free — `ollama pull nchapman/dolphin3.0-llama3:3b` |
-| **GLM-5.3-Flash** | 9B | ~6 GB | Free — local via Ollama |
-| **Nemotron 3.5 Super VL** | 7B | ~4.5 GB | Free — local via Ollama |
-| **13B Uncensored** | 13B | ~8 GB | Free — local via Ollama |
+### Model Version tiers:
 
-**Professor Apollyon** — The Oracle agent. Free, open-source, runs on your desktop GUI. No API key. No server. Nothing leaves your machine.
+| Version | Model | Parameters | VRAM | Description |
+|---------|-------|------------|------|-------------|
+| **1** | `phi3:3.8b` | 3B | ~2 GB | **Small** — weak machines, laptops, no GPU |
+| **2** *(default)* | `gurubot/TopicalStorm-uncensored:latest` | 8B | ~5 GB | **Balanced** — default, all-rounder |
+| **3** | `llama3:70b-q4_0` | 70B | ~45 GB | **Large** — strong machines, GPU required |
+| **4** | `codellama:34b-q4_0` | 34B | ~20 GB | **Code-specialized** — development tasks |
+
+### How to Change Model Version
+
+Edit `src/config.py` and modify `ACTIVE_MODEL_VERSION`:
+
+```python
+ACTIVE_MODEL_VERSION = 1  # Small - weak machines
+ACTIVE_MODEL_VERSION = 2  # Balanced - default (recommended)
+ACTIVE_MODEL_VERSION = 3  # Large - strong machines
+ACTIVE_MODEL_VERSION = 4  # Code-specialized
+```
+
+Restart the application after changing the version.
+
+### Professor Apollyon — The Oracle Agent
+
+Free, open-source, runs on your desktop GUI. No API key. No server. Nothing leaves your machine.
 
 ---
 
 ## 🧪 First 7 Testers — Lifetime Access to All Local Models
 
-**The hosted web version stays offline due to security incidents.** However, we are still rewarding all sorts of testers.
+The hosted web version stays offline due to security incidents. However, we are still rewarding all sorts of testers.
 
-**First 7 testers to apply get lifetime access to ALL local models of AbyssAI** — Dolphin 3B, GLM-5.3-Flash, Nemotron 3.5 Super VL (7B), and 13B Uncensored — completely free.
+**First 7 testers to apply get lifetime access to ALL local models of AbyssAI** — Dolphin 3B equivalent, GLM-5.3-Flash, Nemotron 3.5 Super VL (7B version), and the 4-tier version system — completely free.
 
 **Testing types we need:**
 - Functional testing
 - Regression testing
 - End-to-end (E2E) testing
 - Security testing
-- Penetration testing
-- Data extraction testing
+- Model version compatibility testing
+- PDF indexing performance testing
 
-**Apply here:** https://t.me/+ie8NfM-ZnL83NDZk
+**Apply here:** Message `@Apollyon13x` on Telegram
 
-Testers and white hats are highly valued. In the $ABYSS ecosystem, testers and security specialists are not underestimated — they correct the wrongdoings of the majority of companies and projects. Your security findings and bug reports directly shape the Oracle.
+Testers and white hats are highly valued. In the `$ABYSS` ecosystem, testers and security specialists are not underestimated — they correct the wrongdoings of the majority of companies and projects. Your security findings and bug reports directly shape the Oracle.
 
 ---
 
@@ -45,14 +62,14 @@ Testers and white hats are highly valued. In the $ABYSS ecosystem, testers and s
 
 The following divination skills are **paid features**. Each skill is unlocked with a **one-time payment** via Telegram DM to **@Apollyon13x**. Pricing depends on the skill tier.
 
-| Skill | Model | Access |
-|-------|-------|--------|
-| **Natal Chart** | All models (local) | Paid — DM @Apollyon13x |
-| **Numerology** | All models (local) | Paid — DM @Apollyon13x |
-| **Tarot** | All models (local) | Paid — DM @Apollyon13x |
-| **Dream Interpretation** | All models (local) | Paid — DM @Apollyon13x |
+| Skill | Model Access | Price |
+|-------|-------------|-------|
+| **Natal Chart** | All 4 model versions (local) | Paid — DM @Apollyon13x |
+| **Numerology** | All 4 model versions (local) | Paid — DM @Apollyon13x |
+| **Tarot** | All 4 model versions (local) | Paid — DM @Apollyon13x |
+| **Dream Interpretation** | All 4 model versions (local) | Paid — DM @Apollyon13x |
 
-> **How to unlock:** Message **@Apollyon13x** on Telegram. State which skill(s) you want. Pay once. Lifetime access per skill. No subscriptions.
+**How to unlock:** Message `@Apollyon13x` on Telegram. State which skill(s) you want. Pay once. Lifetime access per skill. No subscriptions.
 
 ---
 
@@ -95,7 +112,7 @@ Seal stored in `localStorage` — you are the seal. Sealed, not stored.
 
 **Live:** https://abyssai.space *(currently suspended at host — contact server306.web-hosting.com to restore)*
 
-**Oracle proxy (`api.php`):** Browser → proxy → Experiential Labs gateway. The API key lives server-side only. Model: `glm-5.3-flash`. Rate limit: 77 requests/24hrs/IP.
+**Oracle proxy (`api.php`):** Browser → proxy → Experiential Labs gateway. The API key lives server-side only. Model: configurable via 4-tier system. Rate limit: 77 requests/24hrs/IP.
 
 **Hidden fetch feature (confidential):** `X-Oracle-Fetch: abyss` header + `url` parameter. Fetches any URL and injects as confidential context. Not documented in any public file.
 
@@ -105,14 +122,14 @@ Seal stored in `localStorage` — you are the seal. Sealed, not stored.
 
 ## Desktop App — Open-Source Forever
 
-**Repo:** github.com/apollyon13x/abyssai
+**Repo:** github.com/apollyon13x/abyssai (now at `Apollyon13X/AbyssAI`)
 
-Python / pywebview + Ollama. Runs 100% locally:
+Python / pywebview + Ollama. Runs 100% locally with **4-model version support**:
 
-- **Dolphin 3B** — free, all systems (~2 GB VRAM)
-- **GLM-5.3-Flash** — enhanced by the Professor Apollyon persona (Jung, shadow, dark-psychology, filtered for self-help) — local
-- **Nemotron 3.5 Super VL (7B)** — AXSS merged model backbone — local (~4.5 GB VRAM)
-- **Optional 13B uncensored** — add when you need deeper reasoning (~8 GB VRAM) — local
+- **Version 1** (`phi3:3.8b`) — Small, weak machines, ~2 GB VRAM
+- **Version 2** *(default)* (`gurubot/TopicalStorm-uncensored:latest`) — Balanced, all systems, ~5 GB VRAM
+- **Version 3** (`llama3:70b-q4_0`) — Large, GPU required, ~45 GB VRAM
+- **Version 4** (`codellama:34b-q4_0`) — Code-specialized, ~20 GB VRAM
 
 Private PDF library indexed on your disk. `data/private/` — gitignored. The index never leaves your disk.
 
@@ -122,9 +139,11 @@ Private PDF library indexed on your disk. `data/private/` — gitignored. The in
 git clone https://github.com/apollyon13x/abyssai ~/AbyssAI
 cd ~/AbyssAI
 python3 -m venv --system-site-packages .venv && . .venv/bin/activate
-pip install -r requirements.txt && ollama pull nchapman/dolphin3.0-llama3:3b
+pip install -r requirements.txt && ollama pull gurubot/TopicalStorm-uncensored:latest
 chmod +x AbyssAI.sh && ./AbyssAI.sh
 ```
+
+To change model version: edit `src/config.py` and modify `ACTIVE_MODEL_VERSION`. Restart the application.
 
 OS support: Void, Debian, Fedora, Arch (Garuda), macOS, Windows.
 
