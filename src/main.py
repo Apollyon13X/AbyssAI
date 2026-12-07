@@ -176,15 +176,28 @@ HTML = r"""<!DOCTYPE html>
     const q = document.getElementById('q');
     const text = q.value.trim();
     if (!text) return;
-    q.value = '';
-    add('student', text);
-    add('professor', 'The professor is turning a page.');
-    const last = thread.lastChild;
-    try {
-      const reply = await window.pywebview.api.consult(text);
-      last.innerHTML = '<p class="who">Apollyon</p>' + esc(reply);
-    } catch (err) {
-      last.innerHTML = '<p class="who">Apollyon</p>' + esc(String(err));
+    // Check if Shift is pressed
+    const shiftKey = event.shiftKey;
+    if (shiftKey) {
+      // Insert new line (br tag) at cursor position
+      const start = q.selectionStart;
+      const end = q.selectionEnd;
+      const br = '
+';
+      q.value = q.value.substring(0, start) + br + q.value.substring(end);
+      q.selectionStart = q.selectionEnd = start + 1;
+    } else {
+      // Normal submit (Enter key)
+      q.value = '';
+      add('student', text);
+      add('professor', 'The professor is turning a page.');
+      const last = thread.lastChild;
+      try {
+        const reply = await window.pywebview.api.consult(text);
+        last.innerHTML = '<p class="who">Apollyon</p>' + esc(reply);
+      } catch (err) {
+        last.innerHTML = '<p class="who">Apollyon</p>' + esc(String(err));
+      }
     }
   };
   window.addEventListener('pywebviewready', async () => {
