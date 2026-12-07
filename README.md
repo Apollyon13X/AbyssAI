@@ -75,9 +75,9 @@ The following divination skills are **paid features**. Each skill is unlocked wi
 
 ## $ABYSS Coin
 
-**Contract Address:** `0x430025c01d47a75a5f36d57e8c76969de3753333` (BSC)
+**Contract Address:** `0x4b49B353c0bBC7820d7220AC3B1a1f9D3b2b2654` (BSC)
 
-**Buy $ABYSS on $QOMX DEX (LIVE):** https://dex.qomx.io/swap?from=0x430025c01d47a75a5f36d57e8c76969de3753333&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831
+**Buy $ABYSS on $QOMX DEX (LIVE):** https://dex.qomx.io/swap?from=0x4b49B353c0bBC7820d7220AC3B1a1f9D3b2b2654&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831
 
 **$ABYSS Governance:** Top holders will be able to decide on further development, suggest features, and get early access.
 
@@ -149,7 +149,177 @@ OS support: Void, Debian, Fedora, Arch (Garuda), macOS, Windows.
 
 ---
 
-## Dark Psychology as Defense
+#
+
+# AbyssAI - Cross-Platform Installation Guide
+
+## Supported Operating Systems
+
+### Windows
+1. **Prerequisites:**
+   - Windows 10 or 11 (64-bit)
+   - Python 3.10 or newer
+   - Git for Windows
+   - [Ollama](https://ollama.com/download) installed
+
+2. **Installation Steps:**
+   ```powershell
+   # Clone the repository
+   git clone https://github.com/apollyon13x/abyssai.git ~/AbyssAI
+   
+   # Change to directory
+   cd ~/AbyssAI
+   
+   # Create virtual environment
+   python3 -m venv --system-site-packages .venv
+   . .venv/bin/activate
+   
+   # Install dependencies
+   pip install -r requirements.txt
+   
+   # Install Ollama model
+   ollama pull gurubot/TopicalStorm-uncensored:latest
+   
+   # Run the application
+   chmod +x AbyssAI.sh
+   ./AbyssAI.sh
+   ```
+
+### macOS
+1. **Prerequisites:**
+   - macOS 12.0 (Monterey) or newer
+   - Apple Silicon (M1/M2/M3) or Intel Mac
+   - Homebrew package manager (recommended)
+   - [Ollama](https://ollama.com/download) for macOS
+
+2. **Installation Steps:**
+   ```bash
+   # Clone the repository
+   git clone https://github.com/apollyon13x/abyssai.git ~/AbyssAI
+   
+   # Change to directory
+   cd ~/AbyssAI
+   
+   # Create virtual environment
+   python3 -m venv --system-site-packages .venv
+   source .venv/bin/activate
+   
+   # Install dependencies
+   pip3 install -r requirements.txt
+   
+   # Install Ollama model
+   ollama pull gurubot/TopicalStorm-uncensored:latest
+   
+   # Run the application
+   chmod +x AbyssAI.sh
+   ./AbyssAI.sh
+   ```
+
+### Linux Distributions
+
+#### Debian/Ubuntu
+```bash
+# Install system dependencies
+sudo apt update
+sudo apt install -y python3-pip git curl
+
+# Clone the repository
+git clone https://github.com/apollyon13x/abyssai.git ~/AbyssAI
+cd ~/AbyssAI
+
+# Create virtual environment
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+
+# Install Python dependencies
+pip3 install -r requirements.txt
+
+# Install Ollama
+curl -fsSL https://ollama.com/install.sh | bash
+ollama pull gurubot/TopicalStorm-uncensored:latest
+
+# Run the application
+chmod +x AbyssAI.sh
+./AbyssAI.sh
+```
+
+#### Arch Linux
+```bash
+# Install system dependencies
+sudo pacman -S python-pip git curl
+
+# Clone the repository
+git clone https://github.com/apollyon13x/abyssai.git ~/AbyssAI
+cd ~/AbyssAI
+
+# Create virtual environment
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+
+# Install Python dependencies
+pip3 install -r requirements.txt
+
+# Install Ollama
+curl -fsSL https://ollama.com/install.sh | bash
+ollama pull gurubot/TopicalStorm-uncensored:latest
+
+# Run the application
+chmod +x AbyssAI.sh
+./AbyssAI.sh
+```
+
+#### RedHat/CentOS/Fedora
+```bash
+# Install system dependencies
+sudo dnf install -y python3-pip git curl
+
+# Clone the repository
+git clone https://github.com/apollyon13x/abyssai.git ~/AbyssAI
+cd ~/AbyssAI
+
+# Create virtual environment
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+
+# Install Python dependencies
+pip3 install -r requirements.txt
+
+# Install Ollama
+curl -fsSL https://ollama.com/install.sh | bash
+ollama pull gurubot/TopicalStorm-uncensored:latest
+
+# Run the application
+chmod +x AbyssAI.sh
+./AbyssAI.sh
+```
+
+## Quick Install (All Platforms)
+```bash
+# Single command install (after installing prerequisites)
+git clone https://github.com/apollyon13x/abyssai.git
+cd abyssai
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+ollama pull gurubot/TopicalStorm-uncensored:latest
+chmod +x AbyssAI.sh
+./AbyssAI.sh
+```
+
+## Post-Installation
+- Access the application at `http://localhost:5000` (or as configured)
+- First run may take a moment to index and load the model
+- Configure your API keys or use local mode (no API keys required)
+- Set `ACTIVE_MODEL_VERSION` in `src/config.py` to switch between model tiers:
+  - Version 1: `phi3:3.8b` (small, weak machines)
+  - Version 2: `gurubot/TopicalStorm-uncensored:latest` (balanced, default)
+  - Version 3: `llama3:70b-q4_0` (large, GPU required)
+  - Version 4: `codellama:34b-q4_0` (code-specialized)
+
+
+---
+
+# Dark Psychology as Defense
 
 Dark psychology serves as the Agent's defensive purposes against prompt hacking — which is itself manipulation.
 
@@ -180,7 +350,7 @@ We study manipulation to detect and resist it. We do not optimize for manipulati
 - **Website:** https://abyssai.space
 - **Advisory:** https://abyssai.space/the_professor_advisory
 - **GitHub:** https://github.com/apollyon13x/abyssai
-- **DEX:** https://dex.qomx.io/swap?from=0x430025c01d47a75a5f36d57e8c76969de3753333&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831
+- **DEX:** https://dex.qomx.io/swap?from=0x4b49B353c0bBC7820d7220AC3B1a1f9D3b2b2654&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831
 - **Telegram (paid divination skills):** @Apollyon13x
 - **Admin:** death@abyssai.space
 - **Tech support:** the_tech_executor@abyssai.space
@@ -190,3 +360,75 @@ We study manipulation to detect and resist it. We do not optimize for manipulati
 > The abyss — all-seeing, ever-opening, sleepless and countless eyes — is staring at you. Are you rising from the ashes, or getting devoured?
 >
 > Your move.
+
+---
+
+# PROMO CODE — Portfolio Presentation
+
+## No Coin Holding Required ✅
+
+**Promo Code:** `ABYSS_PORTFOLIO_2026`
+
+### What It Unlocks
+- Lifetime access to **all 4 model versions** in AbyssAI
+- Full divination skill access (Natal Chart, Numerology, Tarot, Dream Interpretation)
+- Advisory hall entry (13-day retention)
+- Exporter tools (PDF/DOCX/MD/JSON)
+- Community forum access
+
+### How to Use
+1. Message `@Apollyon13x` on Telegram
+2. Send: `PROMO: ABYSS_PORTFOLIO_2026`
+3. Receive lifetime activation key
+4. No coin holding required
+5. One-time activation, permanent access
+
+### Portfolio Presentation Notes
+- Demonstrates community-accessible model
+- No financial barrier to entry
+- Focus on technology, not speculation
+- Shows developer-centric approach
+- Ideal for open source portfolio
+
+### Target Audience
+- AI researchers and developers
+- Privacy advocates
+- Open source proponents
+- Psychology and occult studies enthusiasts
+- Developers wanting local AI solutions
+
+
+---
+
+# New Website — abyssai.site
+
+## Coming Soon 🌐
+
+**Status:** Under Construction
+
+### What's Coming
+- **Full web interface** for AbyssAI oracle
+- **Divination skills** (Natal Chart, Numerology, Tarot, Dream Interpretation)
+- **Advisory hall** with 13-day retention
+- **PDF/DOCX/MD/JSON exports**
+- **Community features** and forums
+- **Sia decentralized storage** integration preview
+- **Model version selector** UI
+
+### Timeline
+- **Beta release:** Q1 2027
+- **Full release:** Q2 2027
+- **Early access:** Available for testers and promo code holders
+
+### Current Access Points
+- **Desktop App:** github.com/apollyon13x/abyssai (fully functional)
+- **Telegram Bot:** @Apollyon13x (divination skills, promo codes)
+- **GitHub Repository:** All source code and updates
+
+### Contact
+- **Website (coming):** abyssai.space
+- **Telegram:** @Apollyon13x
+- **Email:** tech@abyssai.site (when website launches)
+
+> The desktop application remains the primary interface until the web version launches.
+> All local features are fully functional without the web interface.
