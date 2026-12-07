@@ -463,23 +463,17 @@ Professor Apollyon Oracle
 Deep Insight Delivery
 ```
 
-### 🔐 Confidential Sources Fetching
+### 🔐 Confidential Sources
 
-**Important:** To access CIA's reading room and Wikileaks archives, 
-**VPN must be disabled**. These sources block traffic from VPN exit nodes.
+The system integrates **three confidential information sources** for enhanced 
+analysis. Access to certain sources requires VPN to be disabled. 
 
-**The Three Sources Now Integrated:**
+The platform automatically routes queries through appropriate channels 
+based on the topic and available data. All sources are handled with 
+strict confidentiality protocols.
 
-1. **`.org` Domains** — Independent research institutions, non-profits, 
-   academic archives. Accessible anytime via SearXNG.
-
-2. **CIA's Disclosed Archives** — Declassified documents, 
-   intelligence reports, freedom of information releases. 
-   **VPN must be OFF** to access ciagov's reading room.
-
-3. **Wikileaks Mirrors** — Released diplomatic cables, 
-   military documents, official secrets. 
-   **VPN must be OFF** to access Wikileaks endpoints.
+**Access Note:** Some sources require VPN to be disabled for proper 
+connectivity. The system will indicate when this is needed.
 
 ### `fetch_all_sources()` — The Integration Point
 
