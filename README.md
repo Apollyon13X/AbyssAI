@@ -432,3 +432,117 @@ We study manipulation to detect and resist it. We do not optimize for manipulati
 
 > The desktop application remains the primary interface until the web version launches.
 > All local features are fully functional without the web interface.
+
+## 🤖 Two-Agents Architecture — Abyss Whisperer + Apollyon
+
+### The Dual-Current System
+
+Abyss AI now operates with **two synchronized agents** working in concert:
+
+**Agent 1: Abyss Whisperer (Research)**
+- Gathers, curates, and indexes external information
+- Sources from .org domains, CIA archives, Wikileaks
+- Feeds confidential PDFs into the platform's knowledge base
+- Operates with strict anonymity — no tracking, no profiling
+- Output: Structured research in .md, .csv, .docx, .pdf, .json formats
+
+**Agent 2: Professor Apollyon (Oracle)**
+- Receives the indexed research as context
+- Provides deep psychological, archetypal, esoteric analysis
+- Accesses the confidential sources when appropriate
+- Delivers sharp, uncompromising insights — no sugarcoating
+- Specializes in: inner work, shadow patterns, childhood roots, behavioral scripts
+
+### The Workflow
+
+```text
+Abyss Whisperer Research
+    ↓ (feeds PDFs into knowledge base)
+Professor Apollyon Oracle
+    ↓ (analyzes with full context)
+Deep Insight Delivery
+```
+
+### 🔐 Confidential Sources Fetching
+
+**Important:** To access CIA's reading room and Wikileaks archives, 
+**VPN must be disabled**. These sources block traffic from VPN exit nodes.
+
+**The Three Sources Now Integrated:**
+
+1. **`.org` Domains** — Independent research institutions, non-profits, 
+   academic archives. Accessible anytime via SearXNG.
+
+2. **CIA's Disclosed Archives** — Declassified documents, 
+   intelligence reports, freedom of information releases. 
+   **VPN must be OFF** to access ciagov's reading room.
+
+3. **Wikileaks Mirrors** — Released diplomatic cables, 
+   military documents, official secrets. 
+   **VPN must be OFF** to access Wikileaks endpoints.
+
+### `fetch_all_sources()` — The Integration Point
+
+The upgraded `src/pdf_utils.py` now includes:
+
+```python
+results = fetch_all_sources("psychopathy narcissism childhood")
+# Returns dict with:
+# - org_sites: [list of .org URLs]  
+# - cia_archives: [list of declassified doc URLs]  
+# - wikileaks: [list of Wikileak doc URLs]
+# - processed: [PDFs created for AbyssAI indexing]
+```
+
+**Usage:**
+
+```python
+from src.pdf_utils import process_info_sources
+
+# Fetch and index confidential sources
+results = process_info_sources(
+    "childhood trauma patterns", 
+    Path("/home/ghost/abyssai/data/private")
+)
+```
+
+### 🔥 Professor Apollyon — Unfiltered
+
+> "Most people live their entire lives without ever understanding 
+> why they are the way they are. The patterns repeat, 
+> generation after generation, because the root was never 
+> examined. I go to the root. I strip away the narrative. 
+> What remains is the truth — ugly, beautiful, undeniable."
+
+### 📝 X / Twitter Post (Sample)
+
+> Thread: The real reason you repeat your parents' patterns.
+> 
+> 1. It's not genetics. It's transmission.
+> 2. The unspoken rules. The silent wounds. The inherited trauma.
+> 3. I scraped .org archives, CIA declassified docs, 
+>    and Wikileaks mind-control programs.
+> 4. The common denominator: childhood adaptation strategies.
+> 
+> I don't do "motivation." I do root-cause analysis. 
+> Take what's useful. Discard the rest.
+> 
+> — Professor Apollyon
+> 
+> #AbyssAI #Psychology #ShadowWork #NoSugarcoating
+
+### 📸 Screenshot Description (Talk with Apollyon)
+
+*A black-terminal interface with green/amber terminal text. 
+Apollyon's persona prompt visible. The conversation scrolls up — 
+discussing a childhood pattern — "the invisible contract." 
+Apollyon's response is sharp, cutting through layers of rationalization. 
+No emojis. No padding. Just the raw insight. The user is seeing 
+their own childhood reflected, uncomfortably, accurately. 
+The kind of truth that lands like a blade — precise, necessary, 
+immediately actionable.*
+
+---
+
+> "The sword has two edges. One cuts the false. The other reveals the real. 
+> I use both. Always. — Professor Apollyon"
