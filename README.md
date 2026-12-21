@@ -18,7 +18,7 @@ python abyssai_web/app.py
 
 Open <http://localhost:5000> in Chrome/Chromium. The entrance asks for the **promo code** — default `WHISPERS13` (override with `ABYSSAI_PROMO_CODE`). The code is printed in the startup log. The web GUI uses self-hosted Cinzel, Spectral and JetBrains Mono fonts and a self-contained dark palette (`#05060a` base, gold/ember accents). No external CDN or network font requests are made; CSP restricts everything to `'self'`.
 
-The web app lives at `abyssai_web/` beside `src/`; `abyssai_web/app.py` also auto-detects the sibling layout (`~/AbyssAI` + `~/abyssai_web`) used on the original dev machine.
+The web app lives at `abyssai_web/` inside the `~/AbyssAI` repository root.
 
 If the virtualenv is missing dependencies:
 
