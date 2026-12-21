@@ -197,7 +197,7 @@ HTML = r"""<!DOCTYPE html>
           </div>
           <form class="composer" id="form" autocomplete="off">
             <label class="sr-only" for="q" style="position:absolute;left:-9999px">Message</label>
-            <textarea id="q" placeholder="Speak plainly. What is actually happening?" rows="1" maxlength="12000" enterkeyhint="send"></textarea>
+            <textarea id="q" placeholder="Speak plainly. What is actually happening?" rows="1" enterkeyhint="send"></textarea>
             <button class="send-btn" id="send-btn" type="submit" title="Send">Send ↵</button>
           </form>
           <p class="hint">Enter sends · Shift+Enter adds a line · Full analysis unlocks Abyss Guide</p>

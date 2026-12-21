@@ -67,14 +67,15 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 - BM25 search over PDFs in `data/private/` (or `ABYSS_PDF_ROOT`); non-default PDF roots use their own `abyss_index.json` and can never overwrite the real index
 - Best-effort confidential/open-source fetchers; network failures are non-fatal and fall back to the local library plus model answers
 - Output moderation, prompt-injection delimiters, and untrusted-context tagging in all three agents' prompts
-- Four model versions configured:
-  - V1: `phi3:3.8b` (small, weak machines)
-  - V2: `gurubot/TopicalStorm-uncensored:latest` (balanced, default)
-  - V3: `llama3:70b-q4_0` (large, strong machines)
-  - V4: `codellama:34b-q4_0` (code-specialized)
-- `ACTIVE_MODEL_VERSION` (1-4) and `OLLAMA_MODEL_V1`..`OLLAMA_MODEL_V4` override the model config
-- Cold-load guard: models above `OLLAMA_MAX_MODEL_GB` (default 4.0 GiB) or unsafe RAM ratios are refused unless `ABYSS_ALLOW_LARGE_MODEL=1`
-- Bounded requests: 5 s connect / 120 s read timeout, `num_ctx=4096`, `num_predict=600`
+- **Uncensored models only** — all four configured versions are uncensored:
+  - V1: `nchapman/dolphin3.0-llama3:3b` (Dolphin 3.0 3B, small/CPU hosts)
+  - V2: `gurubot/TopicalStorm-uncensored:latest` (8B, balanced)
+  - V3: `dolphin-llama3:70b` (70B, strong machines)
+  - V4: `dolphincoder:latest` (7B, code-specialized)
+- `ACTIVE_MODEL_VERSION` (1-4) and `OLLAMA_MODEL_V1`..`OLLAMA_MODEL_V4` override the model config; V1 is the default active model
+- Cold-load guard: models above `OLLAMA_MAX_MODEL_GB` (default 8.0 GiB) or unsafe RAM ratios are refused unless `ABYSS_ALLOW_LARGE_MODEL=1`
+- Long-form requests: 5 s connect / **1333 s** read timeout, `num_ctx=32768`, `num_predict=-1` (no generation cap), no prompt or request-body length cap
+- Adult/mature research subjects are explicitly in scope for Abyss Whisperer; no moralizing refusals in the agent prompts
 - Read-only storage detection with an in-app banner and refusal for indexing/research writes
 
 ## Project Structure
@@ -132,27 +133,31 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 | `GET` | `/slots` | Occupied research slots |
 | `POST` | `/process-pdf` | Rebuild the local PDF index (refused `503` when read-only) |
 
-## Model Versions (All Four Preserved)
+## Model Versions (Uncensored Only)
 
 | Version | Model | Description |
 |---------|-------|-------------|
-| V1 | `phi3:3.8b` | Small - weak machines |
-| V2 | `gurubot/TopicalStorm-uncensored:latest` | Balanced - default |
-| V3 | `llama3:70b-q4_0` | Large - strong machines |
-| V4 | `codellama:34b-q4_0` | Code-specialized |
+| V1 | `nchapman/dolphin3.0-llama3:3b` | Small uncensored - Dolphin 3.0 3B (default) |
+| V2 | `gurubot/TopicalStorm-uncensored:latest` | Balanced uncensored - 8B |
+| V3 | `dolphin-llama3:70b` | Large uncensored - 70B |
+| V4 | `dolphincoder:latest` | Code-specialized uncensored - 7B |
 
-Default active: V2 (balanced), but **V2 is not safe to cold-load on the tested 15 GiB CPU-only host**. The app refuses the load unless `ABYSS_ALLOW_LARGE_MODEL=1`. For CPU-only machines use V1 (`phi3:3.8b`, ~2.3 GB) or another small pulled model:
-
-```bash
-ollama pull phi3:3.8b
-ACTIVE_MODEL_VERSION=1 python3 src/main.py
-```
-
-Live verification used a pulled V1-compatible model:
+Default active: **V1** (`nchapman/dolphin3.0-llama3:3b`, ~2 GB), which fits the 15 GiB CPU-only host:
 
 ```bash
-ACTIVE_MODEL_VERSION=1 OLLAMA_MODEL_V1=niorlusx/keyforagents:latest python3 src/main.py
+ollama pull nchapman/dolphin3.0-llama3:3b
+python3 src/main.py
+python abyssai_web/app.py
 ```
+
+V2 is available for machines that can carry the 8B model:
+
+```bash
+ollama pull gurubot/TopicalStorm-uncensored:latest
+ACTIVE_MODEL_VERSION=2 python abyssai_web/app.py
+```
+
+Long requests use a **1333-second** read timeout, a **32768-token** context, and **unlimited generation** (`num_predict=-1`). Prompt length is not capped by the web UI, API, or chat store; the only ceiling is the selected model's context/hardware.
 
 ## Installation
 
@@ -183,14 +188,14 @@ The install script installs Flask first for the web app, then gracefully handles
 | `ABYSSAI_API_TOKEN` | generated token file | Auth for all data routes (`/chats*`, `/query`, `/research`, `/analysis`, `/guide`, `/search`, `/models`, `/process-pdf`, `/slots`) |
 | `ABYSSAI_CHAT_DIR` | `~/.local/share/abyssai/chats` | Local-only 13-day chat store (`0700` dir, `0600` files) |
 | `ABYSSAI_CHAT_RETENTION_DAYS` | `13` | Retention window from chat creation |
-| `OLLAMA_TIMEOUT` | `120` s | Read timeout; the old `777` s blocked a worker for 13 minutes |
+| `OLLAMA_TIMEOUT` | `1333` s | Read timeout; long confessions and long generations are allowed to finish |
 | `OLLAMA_CONNECT_TIMEOUT` | `5` s | Fail fast when Ollama is down |
-| `OLLAMA_MAX_MODEL_GB` | `4.0` | Refuse oversized cold loads |
-| `ABYSS_ALLOW_LARGE_MODEL` | `0` | Explicit opt-in for 8B+ cold loads |
-| `OLLAMA_NUM_CTX` | `4096` | Bound KV-cache memory |
-| `OLLAMA_NUM_PREDICT` | `600` | Bound generation time |
+| `OLLAMA_MAX_MODEL_GB` | `8.0` | Refuse oversized cold loads |
+| `ABYSS_ALLOW_LARGE_MODEL` | `0` | Explicit opt-in for cold loads above the guard |
+| `OLLAMA_NUM_CTX` | `32768` | Long context for extended prompts |
+| `OLLAMA_NUM_PREDICT` | `-1` | Unlimited generation (no token cap) |
 
-The web app allows one model request at a time and returns `429` when busy (crisis replies bypass the gate). Request bodies are capped at 64 KiB; all data routes are token-protected; the promo code is exchanged once at `/unlock` with constant-time comparison and failure throttling; CSP is `default-src 'self'` with no external scripts, styles, fonts, or CDNs. It validates the index path per PDF root, so pointing `ABYSS_PDF_ROOT` at a test directory cannot overwrite the real `abyss_index.json`.
+The web app allows one model request at a time and returns `429` when busy (crisis replies bypass the gate). Request bodies and prompts have no artificial length cap; all data routes are token-protected; the promo code is exchanged once at `/unlock` with constant-time comparison and failure throttling; CSP is `default-src 'self'` with no external scripts, styles, fonts, or CDNs. It validates the index path per PDF root, so pointing `ABYSS_PDF_ROOT` at a test directory cannot overwrite the real `abyss_index.json`.
 
 ## Read-only Boot Recovery
 
@@ -208,8 +213,8 @@ The boot entry must use `rootflags=subvol=@` (or another writable subvolume). Do
 
 ## Known Limitations
 
-- **Cold-load latency:** Default V2 (`gurubot/TopicalStorm-uncensored:latest`, 4.9 GB, 8B) exceeded 5 minutes to load on this CPU-only host and was associated with a desktop freeze. The cold-load guard now refuses it by default. Use V1 (`phi3:3.8b`) or a smaller pulled model; opt in with `ABYSS_ALLOW_LARGE_MODEL=1` only if you accept the risk.
-- **Default V2 availability:** The default V2 model was not pulled in the test environment; live checks used `ACTIVE_MODEL_VERSION=1 OLLAMA_MODEL_V1=niorlusx/keyforagents:latest`.
+- **CPU-only speed:** All configured models are uncensored. V1 (Dolphin 3B) is the default because 8B/70B models are much slower to cold-load and generate on this CPU-only host. V2 (`gurubot/TopicalStorm-uncensored:latest`, 4.9 GB, 8B) is allowed by the 8 GiB cold-load guard but was previously associated with a desktop freeze; use V1 unless you accept the wait.
+- **Long prompts vs. hardware:** There is no app-level prompt length cap, but generation still depends on the model's context window and this machine's CPU/RAM. `OLLAMA_NUM_CTX` defaults to 32768 and can be raised with the env var on stronger hardware.
 - **Confidential source endpoints:** The generic source fetchers currently fail here (`priv.au` returns HTTP 429; the two placeholder domains fail DNS). `/research` still assigns a slot and answers from the local library/model with `Fetched confidential sources: 0`.
 - **Guide gating is per chat:** Starting a new chat resets the analysis unlock; Guide stays locked until Professor Apollyon completes a full analysis in that chat.
 - **Local history:** Chats expire 13 days after creation and are not synced or encrypted at rest beyond local file permissions (`0700`/`0600`).

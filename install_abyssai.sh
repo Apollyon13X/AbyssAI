@@ -40,9 +40,9 @@ pip install pywebview requests fpdf2 pymupdf reportlab 2>&1 || {
     echo "---"
 }
 
-# Install Ollama model (balanced/default)
+# Install Ollama model (uncensored default: Dolphin 3.0 3B)
 echo "Installing Ollama model..."
-ollama pull gurubot/TopicalStorm-uncensored:latest
+ollama pull nchapman/dolphin3.0-llama3:3b
 
 # Keep the installer executable
 chmod +x install_abyssai.sh

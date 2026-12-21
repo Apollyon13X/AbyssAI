@@ -26,7 +26,7 @@ CHAT_DIR = Path(os.getenv(
     str(Path.home() / ".local" / "share" / "abyssai" / "chats"),
 )).expanduser()
 MAX_MESSAGES = 400
-MAX_CONTENT_CHARS = 24000
+MAX_CONTENT_CHARS = None  # No truncation: long confessions are stored in full.
 MAX_TITLE_CHARS = 64
 _ID_RE = re.compile(r"^[a-f0-9]{12,32}$")
 
@@ -262,7 +262,7 @@ def append_message(
     body = str(content or "").strip()
     if not body:
         raise ValueError("message content is empty")
-    if len(body) > MAX_CONTENT_CHARS:
+    if MAX_CONTENT_CHARS is not None and len(body) > MAX_CONTENT_CHARS:
         body = body[:MAX_CONTENT_CHARS] + "\n\n[message truncated]"
     agent_name = "student" if role == "user" else (agent or "apollyon")
     with _lock:
@@ -322,7 +322,22 @@ def history_for(chat: dict, agent: str = "apollyon") -> list[dict]:
         if role == "user":
             out.append({"role": "user", "content": str(message.get("content") or "")})
         elif role == "assistant" and who == agent:
-            out.append({"role": "assistant", "content": str(message.get("content") or "")})
+            text = str(message.get("content") or "")
+            # Old timeout/failure fallbacks are app notices, not model answers.
+            if (
+                "(Model failed:" in text
+                or "(Analysis not completed; model failed:" in text
+                or "The model layer is unavailable (" in text
+            ):
+                continue
+            low = text.lstrip().lower()
+            if agent == "whisperer" and len(text) < 600 and low.startswith((
+                "i cannot provide", "i can't provide", "i cannot help with",
+                "i can't help with", "i'm sorry, but i can't",
+            )):
+                # Refusals from the old censored model must not steer the uncensored one.
+                continue
+            out.append({"role": "assistant", "content": text})
     return out
 
 

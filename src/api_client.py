@@ -1,4 +1,4 @@
-"""~/AbyssAI/src/api_client.py — Ollama chat with bounded loads and timeouts."""
+"""~/AbyssAI/src/api_client.py — Ollama chat with uncensored models and long requests."""
 from __future__ import annotations
 
 import json
@@ -112,9 +112,7 @@ def model_guard_reason() -> str:
     return (
         f"Refusing to cold-load {OLLAMA_MODEL}: {size_gb:.1f} GiB model, "
         f"{memory}, guard limit {OLLAMA_MAX_MODEL_GB:.1f} GiB. "
-        "A cold load of this size froze the tested 15 GiB CPU-only host. "
-        "Use a smaller model (ACTIVE_MODEL_VERSION=1), or set "
-        "ABYSS_ALLOW_LARGE_MODEL=1 if you accept the risk."
+        "Set ABYSS_ALLOW_LARGE_MODEL=1 if you accept the risk."
     )
 
 
@@ -172,8 +170,7 @@ def _post_chat(payload: dict, stream: bool = False):
     except requests.exceptions.ReadTimeout as exc:
         raise OllamaError(
             f"Ollama did not answer within {OLLAMA_TIMEOUT}s. The request was "
-            "stopped so the interface stays usable. Try a smaller model or a "
-            "shorter prompt."
+            "stopped by the configured read timeout."
         ) from exc
     except requests.exceptions.ConnectionError as exc:
         raise OllamaError(

@@ -48,6 +48,9 @@ from src.config import (  # noqa: E402
     OLLAMA_MODEL_V2,
     OLLAMA_MODEL_V3,
     OLLAMA_MODEL_V4,
+    OLLAMA_NUM_CTX,
+    OLLAMA_NUM_PREDICT,
+    OLLAMA_TIMEOUT,
     PDF_ROOT,
     RESEARCH_SLOTS,
 )
@@ -66,7 +69,8 @@ app = Flask(
     template_folder=str(ROOT / "templates"),
     static_folder=str(ROOT / "static"),
 )
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+# No artificial request-body cap: long confessions must reach the model.
+app.config["MAX_CONTENT_LENGTH"] = None
 
 INDEX_FILE = index_path_for(PDF_ROOT)
 
@@ -305,8 +309,6 @@ def query():
     chat_id = _clean_id(data.get("chat_id"))
     if not topic:
         return jsonify({"error": "Topic required"}), 400
-    if len(topic) > 12000:
-        return jsonify({"error": "Message is too long."}), 413
 
     chat = _load_chat_or_none(chat_id)
     if chat_id and chat is None:
@@ -382,8 +384,6 @@ def research():
     chat_id = _clean_id(data.get("chat_id"))
     if not topic:
         return jsonify({"error": "Topic required"}), 400
-    if len(topic) > 12000:
-        return jsonify({"error": "Topic is too long."}), 413
 
     chat = _load_chat_or_none(chat_id)
     if chat_id and chat is None:
@@ -521,7 +521,7 @@ def analysis():
         return _busy("Model")
 
     try:
-        corpus = "\n".join(user_messages[-3:])[:2000]
+        corpus = "\n".join(user_messages)
         meta = _meta()
         hits = search(meta, corpus, k=5)
         history = history_for(chat, "apollyon")
@@ -575,8 +575,6 @@ def guide():
     topic = str(data.get("topic", "")).strip() or "Show me the way out."
     if not chat_id:
         return jsonify({"error": "chat_id required"}), 400
-    if len(topic) > 12000:
-        return jsonify({"error": "Message is too long."}), 413
 
     chat = get_chat(chat_id)
     if chat is None:
@@ -826,6 +824,10 @@ if __name__ == "__main__":
     purge_expired()
     print("AbyssAI Web App starting...")
     print(f"  Active Model: V{ACTIVE_MODEL_VERSION} ({OLLAMA_MODEL})")
+    print("  Uncensored models only:")
+    print(f"    V1={OLLAMA_MODEL_V1}  V2={OLLAMA_MODEL_V2}")
+    print(f"    V3={OLLAMA_MODEL_V3}  V4={OLLAMA_MODEL_V4}")
+    print(f"  Request timeout: {OLLAMA_TIMEOUT}s | context: {OLLAMA_NUM_CTX} | num_predict: {OLLAMA_NUM_PREDICT}")
     print(f"  Research Slots: {RESEARCH_SLOTS} (research_0 through research_{RESEARCH_SLOTS - 1})")
     print(f"  PDF Root: {PDF_ROOT}")
     print(f"  Index: {INDEX_FILE}")
