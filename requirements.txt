@@ -1,3 +1,6 @@
-pywebview>=5.0
-pymupdf>=1.24.0
-requests>=2.31.0
+pywebview
+flask
+requests
+fpdf2
+pymupdf
+reportlab

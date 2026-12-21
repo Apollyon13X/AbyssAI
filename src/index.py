@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from collections import Counter
+from pathlib import Path
 from typing import Dict, List, Tuple
 
-from src.config import INDEX_PATH, PDF_ROOT, ABYSS_ROOT
+from src.config import ABYSS_ROOT, DEFAULT_PDF_ROOT, INDEX_PATH, PDF_ROOT
 from src.pdf_utils import pdf_to_text, split_chunks
 
 STOP = {
@@ -22,10 +24,18 @@ def tokenize(text: str) -> List[str]:
     return [t for t in TOKEN.findall(text.lower()) if len(t) > 1 and t not in STOP]
 
 
-def load_prebuilt_index() -> Tuple[List[dict], None]:
-    if INDEX_PATH.exists():
+def index_path_for(pdf_root: str | Path) -> Path:
+    """Keep a non-default PDF root from reading or overwriting the real app index."""
+    root = Path(pdf_root).resolve()
+    default = Path(DEFAULT_PDF_ROOT).resolve()
+    return INDEX_PATH if root == default else root / "abyss_index.json"
+
+
+def load_prebuilt_index(index_path: Path | None = None) -> Tuple[List[dict], None]:
+    path = Path(index_path) if index_path else INDEX_PATH
+    if path.exists():
         try:
-            meta = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+            meta = json.loads(path.read_text(encoding="utf-8"))
             print(f"Loaded existing index with {len(meta)} chunks")
             return meta, None
         except Exception as exc:
@@ -33,12 +43,14 @@ def load_prebuilt_index() -> Tuple[List[dict], None]:
     return [], None
 
 
-def process_pdfs() -> List[dict]:
-    if not PDF_ROOT.exists():
-        raise RuntimeError(f"PDF directory {PDF_ROOT} does not exist.")
-    pdf_files = list(PDF_ROOT.rglob("*.pdf"))
+def process_pdfs(pdf_root: Path | None = None, index_path: Path | None = None) -> List[dict]:
+    root = Path(pdf_root) if pdf_root else PDF_ROOT
+    out = Path(index_path) if index_path else INDEX_PATH
+    if not root.exists():
+        raise RuntimeError(f"PDF directory {root} does not exist.")
+    pdf_files = list(root.rglob("*.pdf"))
     if not pdf_files:
-        raise RuntimeError(f"No PDFs found in {PDF_ROOT}.")
+        raise RuntimeError(f"No PDFs found in {root}.")
     meta: List[dict] = []
     for pdf_path in pdf_files:
         print(f"Processing {pdf_path.name}...")
@@ -58,7 +70,12 @@ def process_pdfs() -> List[dict]:
             })
     if not meta:
         raise RuntimeError("No readable content found.")
-    INDEX_PATH.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(out, 0o600)
+    except OSError:
+        pass
     print(f"Index built: {len(meta)} chunks from {len(pdf_files)} PDFs")
     return meta
 

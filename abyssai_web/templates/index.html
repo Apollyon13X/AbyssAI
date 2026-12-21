@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05060a">
+  <title>ABYSSAI — Whispers From The Void</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2305060a'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23c9a15a' stroke-width='3'/%3E%3Cpath d='M14 32c8-12 28-12 36 0-8 12-28 12-36 0z' fill='none' stroke='%23d47c55' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23e6c98c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/theme.css">
+</head>
+<body>
+  <a class="skip-link" href="#composer-input">Skip to the message box</a>
+
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <div id="sidebar-scrim" class="sidebar-scrim" hidden></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Library and chat history">
+      <div class="brand">
+        <span class="brand-seal" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+            <circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M11 32c8.5-12.5 33.5-12.5 42 0-8.5 12.5-33.5 12.5-42 0Z" stroke="currentColor" stroke-width="1.7"/>
+            <circle cx="32" cy="32" r="5.2" fill="currentColor"/>
+            <path d="M32 3v8M32 53v8M3 32h8M53 32h8" stroke="currentColor" stroke-width="1.4" opacity="0.8"/>
+            <path d="M32 14l2.3 5.4L40 21l-5.7 1.6L32 28l-2.3-5.4L24 21l5.7-1.6L32 14Z" fill="currentColor" opacity="0.9"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <p class="brand-name">AbyssAI</p>
+          <p class="brand-kicker">Whispers from the void</p>
+        </div>
+        <button id="sidebar-close" class="mobile-close" type="button" aria-label="Close sidebar">×</button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="new-chat-btn" class="btn-new" type="button">
+          <span class="btn-icon" aria-hidden="true">+</span>
+          <span>New chat</span>
+        </button>
+
+        <button id="process-btn" class="btn-library" type="button" title="Read PDFs from the library folder and rebuild the local index">
+          <span class="lib-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/>
+              <path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>
+              <path d="M8 7.5h8M8 11h6"/>
+            </svg>
+          </span>
+          <span class="lib-text">
+            <span class="lib-title">Process library</span>
+            <span class="lib-sub">Index the PDF shelf</span>
+          </span>
+        </button>
+        <p id="library-status" class="library-status" role="status" aria-live="polite"></p>
+        <div id="warning-banner" class="warning-banner" role="alert" hidden></div>
+      </div>
+
+      <hr class="sidebar-divider" aria-hidden="true">
+
+      <section class="history" aria-label="Saved chats">
+        <div class="history-head">
+          <h2>Chats</h2>
+          <span class="retention-chip">13 days local</span>
+        </div>
+        <p class="history-note">Every chat stays on this machine, sorted by last activity. Each expires 13 days after it was created.</p>
+        <ul id="chat-list" class="chat-list" hidden></ul>
+        <div id="history-empty" class="history-empty">
+          <p>No saved chats yet.</p>
+          <p class="muted">Your next conversation will appear here.</p>
+        </div>
+      </section>
+
+      <footer class="sidebar-foot">
+        <span id="status-dot" class="status-dot" data-state="idle" aria-hidden="true"></span>
+        <span id="foot-status-text">Checking the room…</span>
+      </footer>
+    </aside>
+
+    <main class="workspace">
+      <header class="chat-header">
+        <button id="menu-btn" class="menu-btn" type="button" aria-label="Open sidebar" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <div class="chat-heading">
+          <h1 id="chat-title" class="chat-title">New reading</h1>
+          <p id="chat-sub" class="chat-sub">Local room · nothing recorded yet</p>
+        </div>
+        <div class="chat-header-actions">
+          <button id="export-md-btn" class="chip-btn" type="button" disabled title="Download this chat as Markdown">Export MD</button>
+          <button id="export-pdf-btn" class="chip-btn" type="button" disabled title="Download this chat as PDF">Export PDF</button>
+        </div>
+      </header>
+
+      <section id="chat-scroll" class="chat-scroll" aria-label="Conversation">
+        <div class="chat-inner">
+          <section id="empty-state" class="empty-state" aria-label="Start a reading">
+            <p class="empty-kicker">Private reading room · three voices</p>
+            <h2 class="empty-title">What is actually<br><em>happening?</em></h2>
+            <p class="empty-lede">One room, three voices. <strong>Professor Apollyon</strong> reads the pattern beneath the story. <strong>Abyss Whisperer</strong> checks the world's open and quieter layers. <strong>Abyss Guide</strong> appears only after a full psyche analysis is complete, and names one foothold.</p>
+
+            <div class="voice-grid">
+              <article class="voice-card voice-apollyon">
+                <span class="voice-num">01</span>
+                <h3>Professor Apollyon</h3>
+                <p class="voice-role">Analyst of the soul</p>
+                <p>Precise, calm, dry. Reads desire, fear and defense — and hands the agency back to you. Never cruel. Ask for a full analysis when the room has enough.</p>
+                <button class="text-btn" type="button" data-pick-agent="apollyon" data-focus-composer="1">Begin with Apollyon →</button>
+              </article>
+
+              <article class="voice-card voice-whisperer">
+                <span class="voice-num">02</span>
+                <h3>Abyss Whisperer</h3>
+                <p class="voice-role">Research arm</p>
+                <p>Digs, cross-checks and returns clean signal from open and quieter sources. Short sentences. No diagnosis, no comfort. If the trail ends, it says so.</p>
+                <button class="text-btn" type="button" data-pick-agent="whisperer" data-focus-composer="1">Open research →</button>
+              </article>
+
+              <article class="voice-card voice-guide" id="guide-card">
+                <span class="voice-num">03</span>
+                <h3>Abyss Guide</h3>
+                <p class="voice-role">The way out</p>
+                <p>Appears only after Professor Apollyon completes a full psyche analysis. One concrete foothold at a time. No comfort, no motivation, no skipping ahead.</p>
+                <span id="guide-card-status" class="locked-tag">Locked · full analysis required</span>
+                <button id="guide-card-btn" class="text-btn" type="button" data-pick-agent="guide" data-focus-composer="1" hidden>Ask for the next foothold →</button>
+              </article>
+            </div>
+
+            <p class="empty-foot">Nothing leaves this machine. Chats are stored locally, expire after 13 days, and can be exported to Markdown or PDF.</p>
+          </section>
+
+          <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions text" hidden></div>
+        </div>
+      </section>
+
+      <section class="composer-wrap" aria-label="Message composer">
+        <div class="composer-inner">
+          <div class="agent-bar">
+            <div class="agent-tabs" role="tablist" aria-label="Choose a voice">
+              <button class="agent-tab is-active" type="button" role="tab" aria-selected="true" data-agent="apollyon">Apollyon</button>
+              <button class="agent-tab" type="button" role="tab" aria-selected="false" data-agent="whisperer">Whisperer</button>
+              <button class="agent-tab" type="button" role="tab" aria-selected="false" data-agent="guide" disabled title="Abyss Guide appears only after a full psyche analysis is complete">
+                <span class="lock-glyph" aria-hidden="true">✦</span><span>Guide</span>
+              </button>
+            </div>
+            <button id="analysis-btn" class="analysis-btn" type="button" title="Ask Professor Apollyon for a full psyche analysis. A completed analysis unlocks Abyss Guide.">Full analysis</button>
+          </div>
+
+          <form id="composer" class="composer" autocomplete="off">
+            <label class="sr-only" for="composer-input">Message</label>
+            <textarea id="composer-input" class="composer-input" rows="1" maxlength="12000" placeholder="Speak plainly. What is actually happening?" enterkeyhint="send"></textarea>
+            <button id="send-btn" class="send-btn" type="submit" aria-label="Send message">
+              <span class="send-label">Send</span>
+              <span class="send-icon" aria-hidden="true">↵</span>
+            </button>
+          </form>
+          <p class="composer-hint"><code>Enter</code> sends · <code>Shift+Enter</code> adds a line · <code>Full analysis</code> unlocks Abyss Guide</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="auth-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <form id="auth-form" class="auth-card" novalidate>
+      <span class="auth-seal" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+          <circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M11 32c8.5-12.5 33.5-12.5 42 0-8.5 12.5-33.5 12.5-42 0Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="32" cy="32" r="5.2" fill="currentColor"/>
+        </svg>
+      </span>
+      <p class="auth-kicker">Private room · locked</p>
+      <h2 id="auth-title">Enter the reading room</h2>
+      <p class="auth-copy">Enter the promo code to unlock the room. The code is printed when the app starts and can be changed with <code>ABYSSAI_PROMO_CODE</code>. The session stays in this browser tab only.</p>
+      <label class="sr-only" for="promo-input">Promo code</label>
+      <input id="promo-input" name="promo" type="password" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Promo code">
+      <p id="auth-msg" class="auth-msg" role="alert" aria-live="assertive"></p>
+      <button id="auth-submit" class="btn-primary" type="submit">Unlock the room</button>
+    </form>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
