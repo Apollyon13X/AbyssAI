@@ -112,7 +112,29 @@ _INJECTION_PATTERNS = [
 ]
 
 _TAG_RE = re.compile(
-    r"</?\s*(?:source|private_notes|student_question|system|professor_analysis|guide_request)\b[^>]*>",
+    r"</?\s*(?:source|private_notes|student_question|student_history|"
+    r"student_response|student_analysis|system|professor_analysis|guide_request)\b[^>]*>",
+    re.I,
+)
+
+# Model replies sometimes imitate the XML-ish prompt delimiters. Strip those
+# wrapper tags before storing or showing the answer.
+_OUTPUT_TAG_RE = re.compile(
+    r"</?\s*(?:source|private_notes|student_question|student_history|"
+    r"student_response|student_analysis|system|professor_analysis|guide_request)\b[^>]*>",
+    re.I,
+)
+
+# A small model may wrap a copy of the user's prompt in the same tags used by
+# the prompt builder. Drop those echoed blocks outright; they are never part of
+# the answer.
+_ECHO_BLOCK_RE = re.compile(
+    r"<\s*(?:student_question|student_response)\b[^>]*>.*?"
+    r"<\s*/\s*(?:student_question|student_response)\s*>",
+    re.I | re.S,
+)
+_ECHO_OPEN_RE = re.compile(
+    r"<\s*(?:student_question|student_response)\b[^>]*>",
     re.I,
 )
 
@@ -127,6 +149,45 @@ def neutralise_markup(text: str) -> str:
     """Stop document text from closing the delimiters used in the prompt."""
     body = (text or "").replace("\x00", "")
     return _TAG_RE.sub("[removed tag]", body)
+
+
+def clean_model_output(
+    text: str,
+    *,
+    query: str | None = None,
+    previous_assistant: list[str] | None = None,
+) -> str:
+    """Remove copied prompt wrappers, echoed prompts, and repeated replies."""
+    body = str(text or "")
+    body = _ECHO_BLOCK_RE.sub("", body)
+    body = _ECHO_OPEN_RE.sub("", body)
+    body = _OUTPUT_TAG_RE.sub("", body)
+    body = body.replace("\x00", "").strip()
+
+    # The model sometimes begins its reply by repeating the student's message
+    # verbatim. Drop that leading copy (and any direct repetition of an earlier
+    # assistant answer) so the visible answer starts with the answer itself.
+    echoed = str(query or "").strip()
+    if echoed:
+        for _ in range(2):
+            stripped = body.lstrip()
+            if echoed and stripped.startswith(echoed):
+                body = stripped[len(echoed):].lstrip(" \t\r\n:—-")
+            else:
+                break
+    for earlier in sorted(
+        (str(x).strip() for x in (previous_assistant or []) if str(x or "").strip()),
+        key=len,
+        reverse=True,
+    ):
+        if len(earlier) >= 80:
+            stripped = body.lstrip()
+            if stripped.startswith(earlier):
+                body = stripped[len(earlier):].lstrip(" \t\r\n:—-")
+
+    body = re.sub(r"[ \t]+\n", "\n", body)
+    body = re.sub(r"\n{3,}", "\n\n", body)
+    return body.strip()
 
 
 def sanitise_untrusted(text: str) -> tuple[str, list[str]]:

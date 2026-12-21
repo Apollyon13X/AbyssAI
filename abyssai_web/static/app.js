@@ -27,7 +27,11 @@
   };
   const STUDENT_META = { name: 'Student', role: 'You', glyph: 'S' };
   const DEFAULT_TITLE = 'New reading';
-  const ANALYSIS_MARKER_RE = /^\s*PSYCHE ANALYSIS COMPLETE\s*$/gm;
+  const ANALYSIS_MARKER_LINE =
+    '^[ \\t]*(?:[>*_`#-]+[ \\t]*)*(?:PSYCHE\\s+)?ANALYSIS\\s+COMPLETE(?:[ \\t]*[*_`]+)?[ \\t]*[.!]?[ \\t]*$';
+  const ANALYSIS_MARKER_RE = new RegExp(ANALYSIS_MARKER_LINE, 'gmi');
+  const ECHO_BLOCK_RE = /<\s*(?:student_question|student_response)\b[^>]*>[\s\S]*?<\s*\/\s*(?:student_question|student_response)\s*>/gi;
+  const WRAPPER_TAG_RE = /<\/?\s*(?:source|private_notes|student_question|student_history|student_response|student_analysis|system|professor_analysis|guide_request)\b[^>]*>/gi;
 
   // The three voices are instructed to answer in fixed section shapes. Small
   // local models often drop the numbers or Markdown, leaving a bare label on
@@ -76,8 +80,10 @@
     agent: 'apollyon',
     retentionDays: 13,
     busy: false,
+    stopping: false,
     analyzing: false,
     processing: false,
+    uploading: false,
     health: null,
     authenticated: false,
   };
@@ -268,7 +274,7 @@
     const headers = new Headers(options.headers || {});
     if (state.token) headers.set('X-AbyssAI-Token', state.token);
     let body = options.body;
-    if (body !== undefined && body !== null && typeof body !== 'string') {
+    if (body !== undefined && body !== null && typeof body !== 'string' && !(body instanceof FormData)) {
       headers.set('Content-Type', 'application/json');
       body = JSON.stringify(body);
     }
@@ -472,11 +478,26 @@
 
   // --- Messages ------------------------------------------------------------
 
+  function cleanDisplayText(raw) {
+    return String(raw ?? '')
+      .replace(ECHO_BLOCK_RE, '')
+      .replace(WRAPPER_TAG_RE, '')
+      .trim();
+  }
+
+  function isAnalysisMessage(message) {
+    // The server marks a completed analysis only when it was safe to unlock
+    // Guide (never for crisis-marked output); legacy chats are backfilled with
+    // the same kind on load.
+    return Boolean(message && message.role !== 'user' && message.kind === 'analysis');
+  }
+
   function renderBodyHtml(message) {
-    let text = String(message.content ?? '');
-    if (message.kind === 'analysis') text = text.replace(ANALYSIS_MARKER_RE, '').trim();
+    let text = cleanDisplayText(message.content);
+    const analysis = isAnalysisMessage(message);
+    if (analysis) text = text.replace(ANALYSIS_MARKER_RE, '').trim();
     let sectionKey = null;
-    if (message.kind === 'analysis') sectionKey = 'analysis';
+    if (analysis) sectionKey = 'analysis';
     else if (message.agent === 'guide' || message.agent === 'whisperer') sectionKey = message.agent;
     if (sectionKey) text = normalizeSections(text, sectionKey);
     if (!text.trim()) return '<p><em>(empty)</em></p>';
@@ -505,7 +526,7 @@
     content.innerHTML = renderBodyHtml(message);
 
     const body = el('div', { class: 'msg-body' }, metaRow, content);
-    if (message.kind === 'analysis') {
+    if (isAnalysisMessage(message)) {
       body.append(el('div', {
         class: 'analysis-seal',
         text: 'Psyche analysis complete — Abyss Guide unlocked',
@@ -560,7 +581,7 @@
     const messages = chat.messages || [];
     let lastAnalysis = -1;
     messages.forEach((message, index) => {
-      if (message.kind === 'analysis') lastAnalysis = index;
+      if (isAnalysisMessage(message)) lastAnalysis = index;
     });
     messages.forEach((message, index) => {
       wrap.append(buildMessageEl(message));
@@ -626,24 +647,68 @@
     analysisBtn.setAttribute('aria-busy', state.analyzing ? 'true' : 'false');
 
     $('#send-btn').disabled = state.busy;
+    const stopBtn = $('#stop-btn');
+    if (stopBtn) {
+      stopBtn.hidden = !state.busy;
+      stopBtn.disabled = state.stopping;
+      stopBtn.textContent = state.stopping ? 'Stopping…' : 'Stop';
+      stopBtn.setAttribute('aria-busy', state.stopping ? 'true' : 'false');
+    }
     $('#new-chat-btn').disabled = state.busy;
     updateExportButtons();
     updateLibraryButton();
   }
 
   function updateLibraryButton() {
-    const button = $('#process-btn');
     const readOnly = Boolean(state.health && (state.health.read_only || state.health.writable === false));
-    button.disabled = state.processing || state.busy || readOnly;
-    const title = button.querySelector('.lib-title');
-    const sub = button.querySelector('.lib-sub');
-    if (title) title.textContent = state.processing ? 'Processing…' : 'Process library';
-    if (sub) sub.textContent = state.processing ? 'Reading and indexing PDFs' : 'Index the PDF shelf';
+    const disabled = state.processing || state.uploading || state.busy || readOnly;
+    const button = $('#process-btn');
+    if (button) {
+      button.disabled = disabled;
+      const title = button.querySelector('.lib-title');
+      const sub = button.querySelector('.lib-sub');
+      if (title) title.textContent = state.processing ? 'Processing…' : 'Process library';
+      if (sub) sub.textContent = state.processing ? 'Reading and indexing PDFs' : 'Index the PDF shelf';
+    }
+    const uploadBtn = $('#upload-btn');
+    if (uploadBtn) {
+      uploadBtn.disabled = disabled;
+      const title = uploadBtn.querySelector('.lib-title');
+      const sub = uploadBtn.querySelector('.lib-sub');
+      if (title) title.textContent = state.uploading ? 'Uploading…' : 'Upload PDFs';
+      if (sub) sub.textContent = state.uploading ? 'Saving and indexing PDFs' : 'Add any PDF to the shelf';
+    }
   }
 
   function setBusy(busy) {
     state.busy = busy;
+    if (!busy) state.stopping = false;
     updateAgentUI();
+  }
+
+  async function stopGeneration() {
+    if (!state.busy || state.stopping) return;
+    state.stopping = true;
+    updateAgentUI();
+    try {
+      // The request may still be creating its chat or reaching the model
+      // handler on the server, so retry while idle until it is truly stopped.
+      for (let attempt = 0; attempt < 50 && state.busy && state.stopping; attempt += 1) {
+        const { data } = await api('/cancel', { method: 'POST', body: {} });
+        if (data && data.cancelled) return;
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+      }
+      if (state.busy) {
+        state.stopping = false;
+        updateAgentUI();
+      }
+    } catch (error) {
+      if (!handleAuthError(error)) {
+        toast(error.message || 'Could not stop the generation.', 'error');
+      }
+      state.stopping = false;
+      updateAgentUI();
+    }
   }
 
   function setAgent(agent) {
@@ -736,7 +801,7 @@
   }
 
   async function processLibrary() {
-    if (state.processing || state.busy) return;
+    if (state.processing || state.uploading || state.busy) return;
     if (state.health && (state.health.read_only || state.health.writable === false)) {
       toast('Read-only mode: the library cannot be modified.', 'error');
       return;
@@ -760,6 +825,44 @@
       if (error.status === 503) refreshHealth();
     } finally {
       state.processing = false;
+      updateLibraryButton();
+    }
+  }
+
+  async function uploadPdfs(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length || state.processing || state.uploading || state.busy) return;
+    if (state.health && (state.health.read_only || state.health.writable === false)) {
+      toast('Read-only mode: the library cannot be modified.', 'error');
+      return;
+    }
+    state.uploading = true;
+    updateLibraryButton();
+    setLibraryStatus(`Uploading ${files.length} PDF${files.length === 1 ? '' : 's'}…`);
+    const form = new FormData();
+    for (const file of files) form.append('files', file, file.name);
+    try {
+      const { data } = await api('/upload-pdf', { method: 'POST', body: form });
+      const uploaded = Number(data.uploaded || 0);
+      const skipped = Number(data.skipped || 0);
+      const pdfs = Number(data.pdfs_processed || 0);
+      const chunks = Number(data.chunks_created || 0);
+      const errors = Array.isArray(data.errors) ? data.errors : [];
+      const parts = [];
+      if (uploaded) parts.push(`${uploaded} uploaded`);
+      if (skipped) parts.push(`${skipped} already on shelf`);
+      if (errors.length) parts.push(`${errors.length} rejected`);
+      parts.push(`indexed ${pdfs} PDF${pdfs === 1 ? '' : 's'} · ${chunks} chunk${chunks === 1 ? '' : 's'}`);
+      setLibraryStatus(parts.join(' · '), 'is-ok');
+      toast(errors.length ? `Uploaded with ${errors.length} rejected file${errors.length === 1 ? '' : 's'}.` : 'PDF upload complete.', errors.length ? '' : 'ok');
+      await refreshHealth();
+    } catch (error) {
+      if (handleAuthError(error)) return;
+      setLibraryStatus(error.message || 'PDF upload failed.', 'is-error');
+      toast(error.message || 'PDF upload failed.', 'error');
+      if (error.status === 503) refreshHealth();
+    } finally {
+      state.uploading = false;
       updateLibraryButton();
     }
   }
@@ -797,7 +900,7 @@
     if (focus) focusComposer();
   }
 
-  async function openChat(chatId) {
+  async function openChat(chatId, { autoGuide = false } = {}) {
     if (state.busy) {
       toast('Wait for the current reply to finish.', 'error');
       return;
@@ -810,6 +913,7 @@
         state.retentionDays = Number(data.retention_days) || state.retentionDays;
         updateRetentionLabels();
       }
+      if (autoGuide && isGuideUnlocked()) state.agent = 'guide';
       renderChatList();
       renderActiveChat();
       closeSidebar();
@@ -853,6 +957,7 @@
 
     input.value = '';
     autoResize();
+    state.stopping = false;
     setBusy(true);
 
     try {
@@ -870,6 +975,7 @@
         renderChatList();
       }
 
+      const wasUnlocked = Boolean(chat.analysis_complete && String(chat.analysis_text || '').trim());
       const chatId = chat.id;
       $('#empty-state').hidden = true;
       $('#messages').hidden = false;
@@ -899,15 +1005,36 @@
       }
       state.activeChatId = state.activeChat.id;
 
+      if (data.cancelled || data.status === 'cancelled') {
+        renderActiveChat();
+        restoreInput(text);
+        toast('Generation stopped. Draft restored.', 'ok');
+        await refreshChats().catch(() => {});
+        return;
+      }
+
+      const justUnlocked = !wasUnlocked && isGuideUnlocked();
+      const analysisTriggered = Boolean(data.analysis_triggered) || justUnlocked;
       renderActiveChat();
       await refreshChats().catch(() => {});
 
-      if (data.status === 'model_error') {
+      if (analysisTriggered && data.agent !== 'guide') {
+        setAgent('guide');
+        focusComposer();
+        toast('Analysis complete. Switched to Abyss Guide.', 'ok');
+      } else if (data.status === 'model_error') {
         toast('The model layer did not answer. Check the local model and try again.', 'error');
       } else if (data.status === 'crisis') {
         toast('Crisis resources returned. If you are in danger, contact local emergency services now.', 'ok');
       }
     } catch (error) {
+      if (state.stopping) {
+        restoreInput(text);
+        if (state.activeChat) renderActiveChat();
+        toast('Generation stopped. Draft restored.', 'ok');
+        refreshChats().catch(() => {});
+        return;
+      }
       restoreInput(text);
       if (handleAuthError(error)) {
         // Keep the draft; the overlay is open.
@@ -944,6 +1071,7 @@
       return;
     }
 
+    state.stopping = false;
     state.analyzing = true;
     setBusy(true);
     const chatId = chat.id;
@@ -962,17 +1090,33 @@
         state.activeChat = fresh.data.chat;
       }
       state.activeChatId = state.activeChat.id;
+
+      if (data.cancelled || data.status === 'cancelled') {
+        renderActiveChat();
+        toast('Analysis stopped.', 'ok');
+        await refreshChats().catch(() => {});
+        return;
+      }
+
       renderActiveChat();
       await refreshChats().catch(() => {});
 
-      if (data.analysis_complete) {
-        toast('Full analysis sealed. Abyss Guide is now unlocked.', 'ok');
+      if (data.analysis_triggered) {
+        setAgent('guide');
+        focusComposer();
+        toast('Analysis complete. Switched to Abyss Guide.', 'ok');
       } else if (data.status === 'model_error') {
         toast('The analysis was not completed — the model layer is unavailable.', 'error');
       } else if (data.status === 'crisis') {
         toast('Crisis resources returned. Abyss Guide was not unlocked.', 'ok');
       }
     } catch (error) {
+      if (state.stopping) {
+        if (state.activeChat) renderActiveChat();
+        toast('Analysis stopped.', 'ok');
+        refreshChats().catch(() => {});
+        return;
+      }
       if (handleAuthError(error)) {
         // Overlay is open.
       } else if (error.status === 404) {
@@ -1066,7 +1210,7 @@
       updateRetentionLabels();
       renderChatList();
       if (state.chats.length) {
-        await openChat(state.chats[0].id);
+        await openChat(state.chats[0].id, { autoGuide: true });
       } else {
         startNewChat({ focus: false });
       }
@@ -1146,6 +1290,22 @@
     $('#new-chat-btn').addEventListener('click', () => startNewChat());
     $('#process-btn').addEventListener('click', processLibrary);
     $('#analysis-btn').addEventListener('click', runAnalysis);
+    const stopBtn = $('#stop-btn');
+    if (stopBtn) stopBtn.addEventListener('click', stopGeneration);
+    const uploadBtn = $('#upload-btn');
+    const uploadInput = $('#upload-input');
+    if (uploadBtn && uploadInput) {
+      uploadBtn.addEventListener('click', () => {
+        if (uploadBtn.disabled) return;
+        uploadInput.value = '';
+        uploadInput.click();
+      });
+      uploadInput.addEventListener('change', () => {
+        const files = Array.from(uploadInput.files || []);
+        uploadInput.value = '';
+        if (files.length) uploadPdfs(files);
+      });
+    }
 
     for (const tab of $$('.agent-tab')) {
       tab.addEventListener('click', () => {

@@ -20,6 +20,8 @@ if str(ABYSS_ROOT) not in sys.path:
     sys.path.insert(0, str(ABYSS_ROOT))
 
 from src.api_client import (  # noqa: E402
+    GenerationCancelled,
+    GenerationControl,
     GuideLockedError,
     OllamaError,
     check_ollama_health,
@@ -55,8 +57,13 @@ from src.config import (  # noqa: E402
     RESEARCH_SLOTS,
 )
 from src.index import index_path_for, load_prebuilt_index, process_pdfs, search  # noqa: E402
-from src.pdf_utils import process_info_sources  # noqa: E402
-from src.prompt import AGENTS, ANALYSIS_MARKER, FULL_ANALYSIS_INSTRUCTION  # noqa: E402
+from src.pdf_utils import process_info_sources, save_pdf_stream  # noqa: E402
+from src.prompt import (  # noqa: E402
+    AGENTS,
+    ANALYSIS_MARKER,
+    FULL_ANALYSIS_INSTRUCTION,
+    analysis_marker_present,
+)
 from src.safety import (  # noqa: E402
     analysis_has_crisis_markers,
     crisis_reply,
@@ -77,8 +84,40 @@ INDEX_FILE = index_path_for(PDF_ROOT)
 _lock = threading.Lock()
 _model_gate = threading.BoundedSemaphore(1)
 _index_gate = threading.BoundedSemaphore(1)
+_cancel_lock = threading.Lock()
+_active_generation: GenerationControl | None = None
 research_slots = {i: None for i in range(RESEARCH_SLOTS)}
 chat_history: list[dict] = []
+
+
+def _new_generation() -> GenerationControl:
+    global _active_generation
+    control = GenerationControl()
+    with _cancel_lock:
+        _active_generation = control
+    return control
+
+
+def _clear_generation(control: GenerationControl) -> None:
+    global _active_generation
+    with _cancel_lock:
+        if _active_generation is control:
+            _active_generation = None
+
+
+def _guide_student_history(chat: dict) -> str:
+    """Collect the student's own prompts for Abyss Guide (no length cap)."""
+    prompts: list[str] = []
+    for message in chat.get("messages") or []:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        if message.get("kind") == "command":
+            continue
+        text = str(message.get("content") or "").strip()
+        if not text or text.startswith("/"):
+            continue
+        prompts.append(text)
+    return "\n\n---\n\n".join(prompts)
 
 TOKEN_FILE = Path(os.getenv(
     "ABYSSAI_TOKEN_FILE",
@@ -181,6 +220,13 @@ def _assign_slot(topic: str):
                 research_slots[i] = topic
                 return i
     return None
+
+
+def _release_slot(slot: int | None) -> None:
+    if slot is None:
+        return
+    with _lock:
+        research_slots[slot] = None
 
 
 def _remember(user_text: str, reply: str) -> None:
@@ -339,25 +385,59 @@ def query():
     if not _model_gate.acquire(blocking=False):
         return _busy("Model")
 
+    control = _new_generation()
     try:
         meta = _meta()
         hits = search(meta, topic, k=5)
         history = history_for(chat, "apollyon") if chat else chat_history
         try:
-            reply = query_ollama(topic, hits, history, agent="apollyon")
+            reply = query_ollama(
+                topic, hits, history, agent="apollyon", cancel_control=control
+            )
             status = "ok"
+        except GenerationCancelled:
+            return jsonify({
+                "status": "cancelled",
+                "cancelled": True,
+                "response": "Generation stopped.",
+                "agent": "apollyon",
+                "agent_name": AGENTS["apollyon"]["name"],
+                "analysis_complete": bool(chat and chat.get("analysis_complete")),
+            })
         except Exception as exc:
             reply = _offline_reply(topic, hits) + f"\n\n(Model failed: {exc})"
             status = "model_error"
 
         if status == "ok" and reply == crisis_reply():
             status = "crisis"
+        elif (
+            status == "ok"
+            and analysis_marker_present(reply)
+            and analysis_has_crisis_markers(reply)
+        ):
+            # Never unlock Guide (or claim a completed analysis) from a
+            # crisis-marked reply. Fall back to fixed local resources.
+            reply = crisis_reply()
+            status = "crisis"
+
+        reply_kind = "crisis" if status == "crisis" or screen_query(topic) else "chat"
+        analysis_triggered = bool(
+            status == "ok"
+            and reply_kind == "chat"
+            and analysis_marker_present(reply)
+            and not analysis_has_crisis_markers(reply)
+        )
+        if analysis_triggered:
+            reply_kind = "analysis"
 
         if chat:
             base = chat_id
             append_message(base, "user", topic, agent="student")
-            reply_kind = "crisis" if screen_query(topic) or reply == crisis_reply() else "chat"
-            chat = append_message(base, "assistant", reply, agent="apollyon", kind=reply_kind)
+            chat = append_message(
+                base, "assistant", reply, agent="apollyon", kind=reply_kind
+            )
+            if analysis_triggered:
+                chat = mark_analysis_complete(base, reply)
         else:
             _remember(topic, reply)
 
@@ -368,11 +448,16 @@ def query():
             "hits": len(hits),
             "agent": "apollyon",
             "agent_name": AGENTS["apollyon"]["name"],
+            "analysis_complete": bool(
+                analysis_triggered or (chat and chat.get("analysis_complete"))
+            ),
+            "analysis_triggered": analysis_triggered,
         }
         if chat:
             out["chat"] = chat
         return jsonify(out)
     finally:
+        _clear_generation(control)
         _model_gate.release()
 
 
@@ -419,6 +504,8 @@ def research():
     if not _model_gate.acquire(blocking=False):
         return _busy("Model")
 
+    control = _new_generation()
+    slot: int | None = None
     try:
         slot = _assign_slot(topic)
         if slot is None:
@@ -429,9 +516,20 @@ def research():
 
         sources = {}
         try:
-            sources = process_info_sources(topic, PDF_ROOT)
+            if not control.cancelled:
+                sources = process_info_sources(topic, PDF_ROOT)
         except Exception as exc:
             app.logger.warning("Source fetch failed: %s", exc)
+
+        if control.cancelled:
+            _release_slot(slot)
+            return jsonify({
+                "status": "cancelled",
+                "cancelled": True,
+                "response": "Generation stopped.",
+                "agent": "whisperer",
+                "agent_name": AGENTS["whisperer"]["name"],
+            })
 
         meta = _meta()
         try:
@@ -443,8 +541,19 @@ def research():
         hits = search(meta, topic, k=5)
         history = history_for(chat, "whisperer") if chat else chat_history
         try:
-            reply = query_ollama(topic, hits, history, agent="whisperer")
+            reply = query_ollama(
+                topic, hits, history, agent="whisperer", cancel_control=control
+            )
             status = "ok"
+        except GenerationCancelled:
+            _release_slot(slot)
+            return jsonify({
+                "status": "cancelled",
+                "cancelled": True,
+                "response": "Generation stopped.",
+                "agent": "whisperer",
+                "agent_name": AGENTS["whisperer"]["name"],
+            })
         except Exception as exc:
             reply = _offline_research_reply(topic, hits, exc)
             status = "model_error"
@@ -477,6 +586,7 @@ def research():
             out["chat"] = chat
         return jsonify(out)
     finally:
+        _clear_generation(control)
         _model_gate.release()
 
 
@@ -502,6 +612,18 @@ def analysis():
             "status": "empty",
         }), 400
 
+    prompt_messages = [
+        str(m.get("content") or "").strip()
+        for m in chat.get("messages", [])
+        if isinstance(m, dict)
+        and m.get("role") == "user"
+        and m.get("kind") != "command"
+        and not str(m.get("content") or "").strip().startswith("/")
+        and str(m.get("content") or "").strip()
+    ]
+    if not prompt_messages:
+        prompt_messages = [m for m in user_messages if m.strip()]
+
     # Crisis markers always short-circuit the analysis before the model gate.
     if analysis_has_crisis_markers("\n".join(user_messages)):
         reply = crisis_reply()
@@ -520,33 +642,53 @@ def analysis():
     if not _model_gate.acquire(blocking=False):
         return _busy("Model")
 
+    control = _new_generation()
     try:
-        corpus = "\n".join(user_messages)
+        corpus = "\n\n".join(prompt_messages)
         meta = _meta()
         hits = search(meta, corpus, k=5)
         history = history_for(chat, "apollyon")
 
         try:
             reply = query_ollama(
-                FULL_ANALYSIS_INSTRUCTION, hits, history, agent="apollyon"
+                FULL_ANALYSIS_INSTRUCTION,
+                hits,
+                history,
+                agent="apollyon",
+                cancel_control=control,
             )
             status = "ok"
+        except GenerationCancelled:
+            return jsonify({
+                "status": "cancelled",
+                "cancelled": True,
+                "response": "Generation stopped.",
+                "agent": "apollyon",
+                "agent_name": AGENTS["apollyon"]["name"],
+                "analysis_complete": bool(chat and chat.get("analysis_complete")),
+            })
         except Exception as exc:
             reply = _offline_reply(FULL_ANALYSIS_INSTRUCTION, hits)
             reply += f"\n\n(Analysis not completed; model failed: {exc})"
             status = "model_error"
 
-        if status == "ok" and reply != crisis_reply():
-            if ANALYSIS_MARKER not in reply:
+        if status == "ok" and (
+            reply == crisis_reply() or analysis_has_crisis_markers(reply)
+        ):
+            # Crisis-marked output is never treated as a completed analysis and
+            # never unlocks Guide; deliver the fixed local resources instead.
+            reply = crisis_reply()
+            status = "crisis"
+
+        if status == "ok":
+            if not analysis_marker_present(reply):
                 reply = reply.rstrip() + f"\n\n{ANALYSIS_MARKER}"
             chat = append_message(
                 chat_id, "assistant", reply, agent="apollyon", kind="analysis"
             )
             chat = mark_analysis_complete(chat_id, reply)
         else:
-            kind = "crisis" if reply == crisis_reply() else "chat"
-            if kind == "crisis":
-                status = "crisis"
+            kind = "crisis" if status == "crisis" else "chat"
             chat = append_message(
                 chat_id, "assistant", reply, agent="apollyon", kind=kind
             )
@@ -559,11 +701,15 @@ def analysis():
             "agent": "apollyon",
             "agent_name": AGENTS["apollyon"]["name"],
             "analysis_complete": bool(chat and chat.get("analysis_complete")),
+            "analysis_triggered": bool(
+                status == "ok" and chat and chat.get("analysis_complete")
+            ),
         }
         if chat:
             out["chat"] = chat
         return jsonify(out)
     finally:
+        _clear_generation(control)
         _model_gate.release()
 
 
@@ -604,12 +750,27 @@ def guide():
     if not _model_gate.acquire(blocking=False):
         return _busy("Model")
 
+    control = _new_generation()
     try:
         try:
             reply = query_ollama(
-                topic, [], [], agent="guide", analysis=analysis_text
+                topic,
+                [],
+                [],
+                agent="guide",
+                analysis=analysis_text,
+                student_prompts=_guide_student_history(chat),
+                cancel_control=control,
             )
             status = "ok"
+        except GenerationCancelled:
+            return jsonify({
+                "status": "cancelled",
+                "cancelled": True,
+                "response": "Generation stopped.",
+                "agent": "guide",
+                "agent_name": AGENTS["guide"]["name"],
+            })
         except GuideLockedError as exc:
             return jsonify({"error": str(exc), "status": "locked", "locked": True}), 409
         except Exception as exc:
@@ -634,7 +795,20 @@ def guide():
         }
         return jsonify(out)
     finally:
+        _clear_generation(control)
         _model_gate.release()
+
+
+@app.post("/cancel")
+@require_auth
+def cancel_generation():
+    """Stop the single in-flight model request (closes the Ollama stream)."""
+    with _cancel_lock:
+        control = _active_generation
+    if control is None:
+        return jsonify({"status": "idle", "cancelled": False})
+    control.cancel()
+    return jsonify({"status": "cancelling", "cancelled": True})
 
 
 # --- Chat history (local, 13-day retention) ---------------------------------
@@ -776,6 +950,99 @@ def health():
     })
 
 
+@app.post("/upload-pdf")
+@require_auth
+def upload_pdf():
+    """Accept any PDF(s), place them on the private shelf, and rebuild the index."""
+    storage = _storage()
+    if not storage["writable"]:
+        return jsonify({"error": storage["warning"], "status": "read_only"}), 503
+
+    files = []
+    for field in ("files", "file", "pdf"):
+        files.extend(f for f in request.files.getlist(field) if f and f.filename)
+    if not files:
+        return jsonify({
+            "error": "Choose at least one PDF to upload.",
+            "status": "no_files",
+        }), 400
+
+    if not _index_gate.acquire(blocking=False):
+        return _busy("Indexing")
+
+    uploaded: list[str] = []
+    skipped: list[str] = []
+    errors: list[dict] = []
+    try:
+        try:
+            PDF_ROOT.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return jsonify({
+                "error": f"Cannot write to the PDF library: {exc}",
+                "status": "read_only",
+            }), 503
+        if not os.access(PDF_ROOT, os.W_OK):
+            return jsonify({
+                "error": f"PDF library is not writable: {PDF_ROOT}",
+                "status": "read_only",
+            }), 503
+
+        for item in files:
+            try:
+                path, created = save_pdf_stream(item.stream, item.filename, PDF_ROOT)
+                (uploaded if created else skipped).append(path.name)
+            except Exception as exc:
+                errors.append({
+                    "filename": str(item.filename or "upload.pdf"),
+                    "error": str(exc),
+                })
+
+        if not uploaded and not skipped:
+            message = errors[0]["error"] if errors else "No valid PDFs were uploaded."
+            return jsonify({
+                "error": message,
+                "status": "invalid_pdf",
+                "errors": errors,
+            }), 400
+
+        try:
+            chunks = process_pdfs(PDF_ROOT, INDEX_FILE)
+        except RuntimeError as exc:
+            return jsonify({
+                "error": str(exc),
+                "status": "no_pdfs",
+                "uploaded": len(uploaded),
+                "skipped": len(skipped),
+                "uploaded_files": uploaded,
+                "skipped_files": skipped,
+                "errors": errors,
+            }), 400
+        except Exception as exc:
+            return jsonify({
+                "error": f"Upload saved, but indexing failed: {exc}",
+                "status": "index_error",
+                "uploaded": len(uploaded),
+                "skipped": len(skipped),
+                "uploaded_files": uploaded,
+                "skipped_files": skipped,
+                "errors": errors,
+            }), 500
+
+        pdfs = len({c.get("pdf_name") for c in chunks})
+        return jsonify({
+            "status": "uploaded",
+            "uploaded": len(uploaded),
+            "skipped": len(skipped),
+            "uploaded_files": uploaded,
+            "skipped_files": skipped,
+            "errors": errors,
+            "pdfs_processed": pdfs,
+            "chunks_created": len(chunks),
+        })
+    finally:
+        _index_gate.release()
+
+
 @app.post("/process-pdf")
 @require_auth
 def process_pdf():
@@ -847,6 +1114,6 @@ if __name__ == "__main__":
     if host not in {"127.0.0.1", "localhost", "::1"}:
         print(f"  WARNING: binding to {host}; the API token is required for every data route.")
     print("  Routes: /, /unlock, /chats, /chats/<id>/export.md|pdf, /query, /research, /analysis, "
-          "/guide, /search, /models, /health, /process-pdf, /slots")
+          "/guide, /cancel, /upload-pdf, /search, /models, /health, /process-pdf, /slots")
     print(f"  Open http://localhost:{port} in Chrome/Chromium")
     app.run(host=host, port=port, debug=False, threaded=True)

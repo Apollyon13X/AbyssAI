@@ -43,6 +43,21 @@
           <span>New chat</span>
         </button>
 
+        <button id="upload-btn" class="btn-library btn-upload" type="button" title="Upload any PDFs from this computer to the private shelf for Professor Apollyon">
+          <span class="lib-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4"/>
+              <path d="M7 9l5-5 5 5"/>
+              <path d="M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-2"/>
+            </svg>
+          </span>
+          <span class="lib-text">
+            <span class="lib-title">Upload PDFs</span>
+            <span class="lib-sub">Add any PDF to the shelf</span>
+          </span>
+        </button>
+        <input id="upload-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+
         <button id="process-btn" class="btn-library" type="button" title="Read PDFs from the library folder and rebuild the local index">
           <span class="lib-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -106,7 +121,7 @@
                 <span class="voice-num">01</span>
                 <h3>Professor Apollyon</h3>
                 <p class="voice-role">Analyst of the soul</p>
-                <p>Precise, calm, dry. Reads desire, fear and defense — and hands the agency back to you. Never cruel. Ask for a full analysis when the room has enough.</p>
+                <p>Precise, calm, dry. Reads desire, fear and defense — and hands the agency back to you. Never cruel. Ask for a full analysis when the room has enough; when he ends with Analysis Complete, the room switches to Abyss Guide.</p>
                 <button class="text-btn" type="button" data-pick-agent="apollyon" data-focus-composer="1">Begin with Apollyon →</button>
               </article>
 
@@ -151,12 +166,13 @@
           <form id="composer" class="composer" autocomplete="off">
             <label class="sr-only" for="composer-input">Message</label>
             <textarea id="composer-input" class="composer-input" rows="1" placeholder="Speak plainly. What is actually happening?" enterkeyhint="send"></textarea>
+            <button id="stop-btn" class="stop-btn" type="button" hidden aria-label="Stop the current generation">Stop</button>
             <button id="send-btn" class="send-btn" type="submit" aria-label="Send message">
               <span class="send-label">Send</span>
               <span class="send-icon" aria-hidden="true">↵</span>
             </button>
           </form>
-          <p class="composer-hint"><code>Enter</code> sends · <code>Shift+Enter</code> adds a line · <code>Full analysis</code> unlocks Abyss Guide</p>
+          <p class="composer-hint"><code>Enter</code> sends · <code>Shift+Enter</code> adds a line · <code>Full analysis</code> unlocks Abyss Guide · <strong>Analysis Complete</strong> switches to Guide automatically</p>
         </div>
       </section>
     </main>

@@ -2,9 +2,9 @@
 
 A private reading room with three voices:
 
-- **Professor Apollyon** — psyche analyst and teacher. Precise and calm, never cruel or destructive. Reads the pattern beneath the story; can deliver a structured **full psyche analysis** that ends with `PSYCHE ANALYSIS COMPLETE`.
+- **Professor Apollyon** — psyche analyst and teacher. Precise and calm, never cruel or destructive. Reads the pattern beneath the story; can deliver a structured **full psyche analysis** that ends with `PSYCHE ANALYSIS COMPLETE` (also accepted as `ANALYSIS COMPLETE`). When a completed analysis appears in a reply, the room unlocks and switches to Abyss Guide automatically. Apollyon answers directly without echoing the student's prompt or repeating earlier replies.
 - **Abyss Whisperer** — research arm. Fetches best-effort open/confidential sources, cross-checks the local PDF library, and answers in a five-part research shape (`What was asked` … `Current best reading of the situation`).
-- **Abyss Guide** — the way out, one foothold at a time. **Locked until Professor Apollyon completes a full psyche analysis in the same chat** (a completed analysis is per-chat; a new chat locks Guide again). If crisis markers appear in the chat, the Guide is not unlocked; crisis messages always return fixed local crisis resources without calling the model or the Guide.
+- **Abyss Guide** — the way out, one foothold at a time. **Locked until Professor Apollyon completes a full psyche analysis in the same chat** (a completed analysis is per-chat; a new chat locks Guide again). Guide reads the student's prompts (all of them, untruncated) together with Apollyon's analysis to name a concrete next step. If crisis markers appear in the chat, the Guide is not unlocked; crisis messages always return fixed local crisis resources without calling the model or the Guide.
 
 ## Quick Start
 
@@ -34,7 +34,7 @@ cd ~/AbyssAI
 python3 src/main.py
 ```
 
-The desktop webview exposes the same three voices: Apollyon / Whisperer / Guide tabs, `/research <topic>` and `/analysis` commands, a locked Guide tab until a full analysis is completed, and a best-effort `Process library` button.
+The desktop webview exposes the same three voices: Apollyon / Whisperer / Guide tabs, `/research <topic>` and `/analysis` commands, automatic Guide switch when Apollyon completes an analysis, a locked Guide tab until then, `Upload PDFs` (any PDF(s) via native file dialog, saved privately and indexed) above `Process library`, and a `Stop` button that cancels the active model request. Prompt length is uncapped.
 
 Both versions coexist. The web server binds to `127.0.0.1:5000` by default; set `ABYSSAI_HOST=0.0.0.0` to expose it on the LAN (the API token is still required for every data route).
 
@@ -55,10 +55,13 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 
 - Three-agent model: Professor Apollyon (analyst), Abyss Whisperer (research), Abyss Guide (gated by full analysis)
 - Promo-code entrance (`POST /unlock`, default `WHISPERS13`, rate-limited) exchanged for a tab-scoped token; no API-token prompt
-- Web routes: `/query` (Apollyon), `/research` (Whisperer), `/analysis` (full psyche analysis), `/guide` (409 locked until analysis)
+- Web routes: `/query` (Apollyon), `/research` (Whisperer), `/analysis` (full psyche analysis), `/guide` (409 locked until analysis), `/cancel` (stop the active generation), `/upload-pdf` (upload any PDF(s))
 - `/research <topic>` auto-assigns slots `research_0` through `research_110`
-- `/analysis` runs Professor Apollyon's full seven-part analysis; on success the chat is marked complete and Abyss Guide unlocks for that chat only
-- Abyss Guide answers in five parts: `Current position in the Abyss`, `The next foothold`, `Why this step and no other`, `What the ground feels like after this step`, `The step that becomes available only after this one is done`
+- `/analysis` (or any Apollyon reply ending with the analysis marker) delivers Professor Apollyon's full seven-part analysis; on success the chat is marked complete, Abyss Guide unlocks for that chat only, and the UI switches to Guide automatically; the stored analysis is backfilled for existing chats
+- Abyss Guide answers in five parts: `Current position in the Abyss`, `The next foothold`, `Why this step and no other`, `What the ground feels like after this step`, `The step that becomes available only after this one is done`, using the student's own prompts and Apollyon's completed analysis
+- `Upload PDFs` sits above `Process library` in the web sidebar and desktop panel: arbitrary PDFs (multiple selection, any subject matter, no content filtering) are validated, stored privately under `data/private/` with safe names/dedupe, and indexed for Apollyon
+- `Stop` button in both UIs cancels the in-flight Ollama request (socket closed even while waiting for headers); cancelled prompts are not saved, drafts are restored in the web composer, and model/index gates are always released in cleanup
+- Prompt echoing, wrapper-tag imitation and repeated prior analyses are stripped from model output before display/storage; prompts are not capped, and desktop keeps the full session history instead of truncating
 - Crisis handling: query screening plus output moderation, fixed local crisis reply (no model call), no Guide unlock on crisis chats, and crisis short-circuits even while the model gate is busy or storage is read-only
 - Local chat history with **13-day retention** (expires 13 days after creation), `New chat`, per-chat delete, and **MD/PDF export**
 - Chats live only on this machine in `~/.local/share/abyssai/chats` (override with `ABYSSAI_CHAT_DIR`), directory mode `0700`, JSON files mode `0600`, atomic writes; expired chats are purged on store access
@@ -74,7 +77,7 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
   - V4: `dolphincoder:latest` (7B, code-specialized)
 - `ACTIVE_MODEL_VERSION` (1-4) and `OLLAMA_MODEL_V1`..`OLLAMA_MODEL_V4` override the model config; V1 is the default active model
 - Cold-load guard: models above `OLLAMA_MAX_MODEL_GB` (default 8.0 GiB) or unsafe RAM ratios are refused unless `ABYSS_ALLOW_LARGE_MODEL=1`
-- Long-form requests: 5 s connect / **1333 s** read timeout, `num_ctx=32768`, `num_predict=-1` (no generation cap), no prompt or request-body length cap
+- Long-form requests: 5 s connect / **1333 s** read timeout, `num_ctx=32768`, `num_predict=-1` (no generation cap), no prompt or request-body length cap; Stop cancels the real Ollama connection promptly rather than only hiding the spinner
 - Adult/mature research subjects are explicitly in scope for Abyss Whisperer; no moralizing refusals in the agent prompts
 - Read-only storage detection with an in-app banner and refusal for indexing/research writes
 
@@ -124,6 +127,8 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 | `POST` | `/research` | Abyss Whisperer research turn; allocates `research_N` |
 | `POST` | `/analysis` | Professor Apollyon full psyche analysis; unlocks Guide |
 | `POST` | `/guide` | Abyss Guide turn; returns `409 locked` until analysis complete |
+| `POST` | `/cancel` | Stop the active model generation and release gates |
+| `POST` | `/upload-pdf` | Upload one or more PDFs (`multipart/form-data`, field `files`), save to the private shelf, and rebuild the index |
 | `GET`/`POST` | `/chats` | List chats / create chat |
 | `GET`/`DELETE` | `/chats/<id>` | Load / delete a chat |
 | `GET` | `/chats/<id>/export.md` | Download Markdown transcript |
@@ -157,7 +162,7 @@ ollama pull gurubot/TopicalStorm-uncensored:latest
 ACTIVE_MODEL_VERSION=2 python abyssai_web/app.py
 ```
 
-Long requests use a **1333-second** read timeout, a **32768-token** context, and **unlimited generation** (`num_predict=-1`). Prompt length is not capped by the web UI, API, or chat store; the only ceiling is the selected model's context/hardware.
+Long requests use a **1333-second** read timeout, a **32768-token** context, and **unlimited generation** (`num_predict=-1`). Prompt length is not capped by the web UI, API, chat store, or desktop bridge; the only ceiling is the selected model's context/hardware. The Stop button in either UI cancels the running request immediately.
 
 ## Installation
 
@@ -175,9 +180,12 @@ The install script installs Flask first for the web app, then gracefully handles
 - Web backend auth matrix: all data routes return `401` without/with a bad token; `/`, `/unlock`, and `/health` are public by design; `/unlock` rejects bad/empty codes (`401`), accepts case-insensitive codes, returns the token, and throttles after repeated failures (`429`); CSP/tightened headers confirmed
 - Live browser flows in headless Chromium at 1440×900 and 390×844: promo-code overlay/rejection/unlock/sessionStorage, Apollyon chat, Whisperer research, Full analysis unlock, Guide reply, crisis reply (no model call, Guide stays locked), reload persistence, MD/PDF downloads, delete with confirmation, read-only banner, process library indexing, mobile drawer, no JS console errors or exceptions
 - Security checks: 429 single-model gate under concurrency, concurrent crises bypass the gate, read-only `503` on `/research` and `/process-pdf`, XSS/Markdown escaping test (script/img/svg/iframe payloads rendered inert), real `abyss_index.json` sha256 unchanged across all tests
-- Desktop `src/main.py` compiled and `Bridge` exercised offline with mocked model calls: empty-analysis guard, locked Guide, crisis short-circuit, analysis→unlock flow, Guide gated call with analysis context only, research slots
+- Desktop `src/main.py` compiled and `Bridge` exercised with mocked model calls: empty-analysis guard, locked Guide, crisis short-circuit, analysis→unlock flow, Guide gated call with student prompts + analysis context, PDF upload/save/index and cancel paths, research slots, full prompt/analysis history retained
+- Cancellation transport tests: socket shutdown cancels before Ollama sends headers and mid-stream; live `/cancel` stops a real model request, releases the gate, saves no partial messages, and the next request succeeds
+- Upload tests: web `/upload-pdf` auth, valid PDF saved privately (`0600`) and indexed, duplicate skipped, invalid file rejected `400`; desktop dialog upload uses the same save helper
+- Prompt hygiene tests: marker variants detected, echoed prompt blocks and repeated prior analyses stripped, wrapper tags neutralised, empty-after-clean handled as model error, unlimited prompt length preserved through store/history/Guide context
 - All shared modules compile; `node --check` passes on web and desktop inline JS
-- `abyss_index.json` (real library) untouched by tests (per-root index isolation verified)
+- `abyss_index.json` (real library) untouched by tests (per-root index isolation verified); real index sha256 `a1121d85676394acdddf0f5ff677d5facee78b7c2c234527586c178831aa385c`
 
 ## Security Defaults
 
@@ -185,7 +193,7 @@ The install script installs Flask first for the web app, then gracefully handles
 |---|---|---|
 | `ABYSSAI_HOST` | `127.0.0.1` | Loopback-only web binding |
 | `ABYSSAI_PROMO_CODE` | `WHISPERS13` | Promo code accepted at the browser entrance (`POST /unlock`) |
-| `ABYSSAI_API_TOKEN` | generated token file | Auth for all data routes (`/chats*`, `/query`, `/research`, `/analysis`, `/guide`, `/search`, `/models`, `/process-pdf`, `/slots`) |
+| `ABYSSAI_API_TOKEN` | generated token file | Auth for all data routes (`/chats*`, `/query`, `/research`, `/analysis`, `/guide`, `/cancel`, `/upload-pdf`, `/search`, `/models`, `/process-pdf`, `/slots`) |
 | `ABYSSAI_CHAT_DIR` | `~/.local/share/abyssai/chats` | Local-only 13-day chat store (`0700` dir, `0600` files) |
 | `ABYSSAI_CHAT_RETENTION_DAYS` | `13` | Retention window from chat creation |
 | `OLLAMA_TIMEOUT` | `1333` s | Read timeout; long confessions and long generations are allowed to finish |

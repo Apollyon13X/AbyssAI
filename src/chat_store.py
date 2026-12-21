@@ -18,7 +18,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from src.prompt import AGENTS, ANALYSIS_MARKER
+from src.prompt import AGENTS, ANALYSIS_MARKER, analysis_marker_present
+from src.safety import analysis_has_crisis_markers, clean_model_output
 
 CHAT_RETENTION_DAYS = max(1, int(os.getenv("ABYSSAI_CHAT_RETENTION_DAYS", "13")))
 CHAT_DIR = Path(os.getenv(
@@ -129,6 +130,48 @@ def _write(chat: dict) -> None:
         raise
 
 
+def _sync_analysis_from_messages(chat: dict) -> bool:
+    """Backfill Guide unlock for chats whose Apollyon reply already has the marker.
+
+    Replies that imitated prompt wrapper tags are skipped when a cleaner marked
+    analysis exists in the same chat.
+    """
+    if chat.get("analysis_complete"):
+        return False
+    candidates: list[tuple[dict, str, str]] = []
+    for message in reversed(chat.get("messages") or []):
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") != "assistant" or message.get("agent") != "apollyon":
+            continue
+        if message.get("kind") == "crisis":
+            continue
+        raw = str(message.get("content") or "")
+        text = clean_model_output(raw)
+        if not text or "(Model failed:" in text or "(Analysis not completed" in text:
+            continue
+        if not analysis_marker_present(text):
+            continue
+        if analysis_has_crisis_markers(text):
+            continue
+        candidates.append((message, text, raw))
+    wrapper_re = re.compile(
+        r"<\s*/?\s*(?:student_question|student_response|student_analysis)\b",
+        re.I,
+    )
+    ordered = [c for c in candidates if not wrapper_re.search(c[2])] + [
+        c for c in candidates if wrapper_re.search(c[2])
+    ]
+    for message, text, _raw in ordered:
+        chat["analysis_complete"] = True
+        chat["analysis_text"] = text
+        chat["analysis_ts"] = message.get("ts") or _iso(_now())
+        if message.get("kind") != "analysis":
+            message["kind"] = "analysis"
+        return True
+    return False
+
+
 def _load_locked(chat_id: str) -> dict | None:
     if not _valid_id(chat_id):
         return None
@@ -147,11 +190,13 @@ def _load_locked(chat_id: str) -> dict | None:
         except OSError:
             pass
         return None
+    if _sync_analysis_from_messages(chat):
+        _write(chat)
     return chat
 
 
 def _plain_preview(content: str, limit: int = 110) -> str:
-    text = str(content or "")
+    text = clean_model_output(str(content or ""))
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"^[ \t]*#{1,6}[ \t]+", "", text, flags=re.M)
@@ -298,8 +343,8 @@ def mark_analysis_complete(chat_id: str, analysis_text: str) -> dict | None:
         chat = _load_locked(chat_id)
         if chat is None:
             return None
-        text = str(analysis_text or "").strip()
-        if ANALYSIS_MARKER not in text:
+        text = clean_model_output(str(analysis_text or ""))
+        if not analysis_marker_present(text):
             text = f"{text}\n\n{ANALYSIS_MARKER}".strip()
         chat["analysis_complete"] = True
         chat["analysis_text"] = text
@@ -320,9 +365,17 @@ def history_for(chat: dict, agent: str = "apollyon") -> list[dict]:
         role = message.get("role")
         who = message.get("agent")
         if role == "user":
-            out.append({"role": "user", "content": str(message.get("content") or "")})
+            content = str(message.get("content") or "")
+            low = content.lstrip().lower()
+            if message.get("kind") == "command" and agent != "whisperer":
+                continue
+            if agent != "whisperer" and low.startswith(("/research", "/guide", "/analysis")):
+                continue
+            if agent == "whisperer" and not low.startswith("/research") and message.get("kind") == "command":
+                continue
+            out.append({"role": "user", "content": content})
         elif role == "assistant" and who == agent:
-            text = str(message.get("content") or "")
+            text = clean_model_output(str(message.get("content") or ""))
             # Old timeout/failure fallbacks are app notices, not model answers.
             if (
                 "(Model failed:" in text
@@ -337,7 +390,8 @@ def history_for(chat: dict, agent: str = "apollyon") -> list[dict]:
             )):
                 # Refusals from the old censored model must not steer the uncensored one.
                 continue
-            out.append({"role": "assistant", "content": text})
+            if text:
+                out.append({"role": "assistant", "content": text})
     return out
 
 
@@ -478,6 +532,8 @@ _SECTION_LABELS = {
 def _structured_markdown(message: dict) -> str:
     """Promote bare section labels (from Guide/Whisperer/analysis) to headings."""
     text = str(message.get("content") or "")
+    if message.get("role") != "user":
+        text = clean_model_output(text)
     kind = message.get("kind")
     agent = message.get("agent")
     key = "analysis" if kind == "analysis" else agent if agent in {"guide", "whisperer"} else None

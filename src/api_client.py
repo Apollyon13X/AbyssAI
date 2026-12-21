@@ -1,9 +1,13 @@
 """~/AbyssAI/src/api_client.py — Ollama chat with uncensored models and long requests."""
 from __future__ import annotations
 
+import http.client
 import json
+import socket
+import ssl
 import threading
 from typing import Iterator, List
+from urllib.parse import urlsplit
 
 import requests
 
@@ -19,8 +23,14 @@ from src.config import (
     OLLAMA_NUM_PREDICT,
     OLLAMA_TIMEOUT,
 )
-from src.prompt import build_user_prompt, get_system
-from src.safety import analysis_has_crisis_markers, crisis_reply, moderate_output, screen_query
+from src.prompt import analysis_marker_present, build_user_prompt, get_system
+from src.safety import (
+    analysis_has_crisis_markers,
+    clean_model_output,
+    crisis_reply,
+    moderate_output,
+    screen_query,
+)
 
 
 class ModelGuardError(RuntimeError):
@@ -33,6 +43,65 @@ class OllamaError(RuntimeError):
 
 class GuideLockedError(RuntimeError):
     """Abyss Guide only appears after a completed full psyche analysis."""
+
+
+class GenerationCancelled(RuntimeError):
+    """Raised when the user stops an in-flight model generation."""
+
+
+def _abort_handle(handle) -> None:
+    """Close a socket/connection/response so a blocked Ollama call wakes now."""
+    if isinstance(handle, socket.socket):
+        try:
+            handle.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    try:
+        handle.close()
+    except Exception:
+        pass
+
+
+class GenerationControl:
+    """Cancels the active Ollama request, including while prompt evaluation runs.
+
+    The HTTP connection's socket is attached as soon as it connects, so calling
+    cancel() shuts it down even before Ollama sends response headers.
+    """
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._handles: list = []
+
+    @property
+    def cancelled(self) -> bool:
+        return self._event.is_set()
+
+    def check(self) -> None:
+        if self._event.is_set():
+            raise GenerationCancelled("Generation stopped.")
+
+    def cancel(self) -> None:
+        self._event.set()
+        with self._lock:
+            handles = list(self._handles)
+        for handle in handles:
+            _abort_handle(handle)
+
+    def _attach(self, handle) -> None:
+        with self._lock:
+            if self._event.is_set():
+                _abort_handle(handle)
+                raise GenerationCancelled("Generation stopped.")
+            self._handles.append(handle)
+
+    def _detach(self, handle) -> None:
+        with self._lock:
+            try:
+                self._handles.remove(handle)
+            except ValueError:
+                pass
 
 
 # One generation at a time: concurrent cold loads are what pushed the host
@@ -142,49 +211,197 @@ def _messages(
     history: List[dict] | None,
     agent: str,
     analysis: str | None,
+    student_prompts: str | None = None,
 ) -> list:
     messages = [{"role": "system", "content": get_system(agent)}]
     if agent != "guide":
         for turn in (history or [])[-8:]:
-            messages.append(turn)
+            if not isinstance(turn, dict):
+                continue
+            role = turn.get("role")
+            if role not in {"user", "assistant"}:
+                continue
+            content = str(turn.get("content") or "")
+            if role == "assistant":
+                content = clean_model_output(content)
+                if analysis_marker_present(content):
+                    # Keep the fact that the analysis happened without feeding
+                    # the whole old analysis back for a small model to copy.
+                    content = (
+                        "[You previously delivered a full psyche analysis in this room. "
+                        "Do not repeat it unless the student explicitly asks for a fresh "
+                        "full analysis.]"
+                    )
+            if content.strip():
+                messages.append({"role": role, "content": content})
     messages.append({
         "role": "user",
-        "content": build_user_prompt(query, contexts, agent=agent, analysis=analysis),
+        "content": build_user_prompt(
+            query,
+            contexts,
+            agent=agent,
+            analysis=analysis,
+            student_prompts=student_prompts,
+        ),
     })
     return messages
 
 
-def _post_chat(payload: dict, stream: bool = False):
-    try:
-        resp = requests.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json=payload,
-            timeout=(OLLAMA_CONNECT_TIMEOUT, OLLAMA_TIMEOUT),
-            stream=stream,
-        )
-    except requests.exceptions.ConnectTimeout as exc:
-        raise OllamaError(
-            f"Cannot connect to Ollama within {OLLAMA_CONNECT_TIMEOUT:.0f}s "
-            f"at {OLLAMA_BASE_URL}. Is 'ollama serve' running?"
-        ) from exc
-    except requests.exceptions.ReadTimeout as exc:
-        raise OllamaError(
-            f"Ollama did not answer within {OLLAMA_TIMEOUT}s. The request was "
-            "stopped by the configured read timeout."
-        ) from exc
-    except requests.exceptions.ConnectionError as exc:
-        raise OllamaError(
-            f"Cannot reach Ollama at {OLLAMA_BASE_URL}. Is 'ollama serve' running?"
-        ) from exc
+class _OllamaStream:
+    """Minimal cancellable wrapper around an http.client response."""
 
+    def __init__(self, conn, resp, handles: list, cancel_control: GenerationControl | None):
+        self._conn = conn
+        self._resp = resp
+        self._handles = list(handles)
+        self._control = cancel_control
+
+    def iter_lines(self) -> Iterator[bytes]:
+        while True:
+            if self._control is not None:
+                self._control.check()
+            try:
+                line = self._resp.readline()
+            except (socket.timeout, TimeoutError) as exc:
+                if self._control is not None and self._control.cancelled:
+                    raise GenerationCancelled("Generation stopped.") from exc
+                raise OllamaError(
+                    f"Ollama stopped streaming after {OLLAMA_TIMEOUT}s."
+                ) from exc
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                if self._control is not None and self._control.cancelled:
+                    raise GenerationCancelled("Generation stopped.") from exc
+                raise OllamaError(f"Ollama stream failed: {exc}") from exc
+            if not line:
+                break
+            yield line.rstrip(b"\r\n")
+
+    def close(self) -> None:
+        if self._control is not None:
+            for handle in self._handles:
+                self._control._detach(handle)
+        try:
+            self._resp.close()
+        except Exception:
+            pass
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
+
+def _post_chat(
+    payload: dict,
+    stream: bool = False,
+    cancel_control: GenerationControl | None = None,
+):
+    """POST /api/chat over a socket GenerationControl can shut down mid-wait."""
+    if cancel_control is not None:
+        cancel_control.check()
+    parts = urlsplit(OLLAMA_BASE_URL)
+    scheme = parts.scheme.lower()
+    if scheme not in {"http", "https"} or not parts.hostname:
+        raise OllamaError(f"Invalid OLLAMA_BASE_URL: {OLLAMA_BASE_URL}")
+    port = parts.port or (443 if scheme == "https" else 80)
+    path = (parts.path.rstrip("/") or "") + "/api/chat"
+
+    if scheme == "https":
+        conn = http.client.HTTPSConnection(
+            parts.hostname,
+            port,
+            timeout=OLLAMA_CONNECT_TIMEOUT,
+            context=ssl.create_default_context(),
+        )
+    else:
+        conn = http.client.HTTPConnection(
+            parts.hostname, port, timeout=OLLAMA_CONNECT_TIMEOUT
+        )
+
+    handles: list = []
+    resp = None
     try:
-        resp.raise_for_status()
-    except requests.HTTPError as exc:
-        detail = (resp.text or "")[:300].strip()
-        raise OllamaError(
-            f"Ollama returned HTTP {resp.status_code}: {detail or 'no detail'}"
-        ) from exc
-    return resp
+        try:
+            conn.connect()
+        except (socket.timeout, TimeoutError) as exc:
+            if cancel_control is not None and cancel_control.cancelled:
+                raise GenerationCancelled("Generation stopped.") from exc
+            raise OllamaError(
+                f"Cannot connect to Ollama within {OLLAMA_CONNECT_TIMEOUT:.0f}s "
+                f"at {OLLAMA_BASE_URL}. Is 'ollama serve' running?"
+            ) from exc
+        except OSError as exc:
+            if cancel_control is not None and cancel_control.cancelled:
+                raise GenerationCancelled("Generation stopped.") from exc
+            raise OllamaError(
+                f"Cannot reach Ollama at {OLLAMA_BASE_URL}. Is 'ollama serve' running?"
+            ) from exc
+
+        sock = conn.sock
+        handles = [sock, conn]
+        if cancel_control is not None and sock is not None:
+            cancel_control._attach(sock)
+            cancel_control._attach(conn)
+        if sock is not None:
+            try:
+                sock.settimeout(OLLAMA_TIMEOUT)
+            except OSError:
+                pass
+
+        body = json.dumps(payload).encode("utf-8")
+        try:
+            conn.request(
+                "POST",
+                path,
+                body=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/x-ndjson",
+                    "Connection": "close",
+                },
+            )
+            resp = conn.getresponse()
+        except (socket.timeout, TimeoutError) as exc:
+            if cancel_control is not None and cancel_control.cancelled:
+                raise GenerationCancelled("Generation stopped.") from exc
+            raise OllamaError(
+                f"Ollama did not answer within {OLLAMA_TIMEOUT}s. The request was "
+                "stopped by the configured read timeout."
+            ) from exc
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if cancel_control is not None and cancel_control.cancelled:
+                raise GenerationCancelled("Generation stopped.") from exc
+            raise OllamaError(
+                f"Cannot reach Ollama at {OLLAMA_BASE_URL}. Is 'ollama serve' running?"
+            ) from exc
+
+        if resp.status != 200:
+            detail = ""
+            try:
+                detail = resp.read(300).decode("utf-8", "replace").strip()
+            except Exception:
+                pass
+            raise OllamaError(
+                f"Ollama returned HTTP {resp.status}: {detail or 'no detail'}"
+            )
+
+        handles.append(resp)
+        if cancel_control is not None:
+            cancel_control._attach(resp)
+        return _OllamaStream(conn, resp, handles, cancel_control)
+    except BaseException:
+        if cancel_control is not None:
+            for handle in handles:
+                cancel_control._detach(handle)
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise
 
 
 def _payload(
@@ -194,10 +411,13 @@ def _payload(
     stream: bool,
     agent: str = "apollyon",
     analysis: str | None = None,
+    student_prompts: str | None = None,
 ) -> dict:
     return {
         "model": OLLAMA_MODEL,
-        "messages": _messages(query, contexts, history, agent, analysis),
+        "messages": _messages(
+            query, contexts, history, agent, analysis, student_prompts=student_prompts
+        ),
         "stream": stream,
         "options": {
             "temperature": 0.7,
@@ -224,6 +444,34 @@ def _preflight(query: str, agent: str, analysis: str | None) -> str | None:
     return None
 
 
+def _iter_stream(resp, cancel_control: GenerationControl | None) -> Iterator[str]:
+    try:
+        for line in resp.iter_lines():
+            if cancel_control is not None:
+                cancel_control.check()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if data.get("error"):
+                raise OllamaError(f"Ollama error: {data['error']}")
+            token = (data.get("message") or {}).get("content") or ""
+            if token:
+                yield token
+            if data.get("done"):
+                break
+    except GenerationCancelled:
+        raise
+    except OllamaError:
+        raise
+    except Exception as exc:
+        if cancel_control is not None and cancel_control.cancelled:
+            raise GenerationCancelled("Generation stopped.") from exc
+        raise OllamaError(f"Ollama stream failed: {exc}") from exc
+
+
 def query_ollama(
     query: str,
     contexts: List[dict],
@@ -231,7 +479,11 @@ def query_ollama(
     *,
     agent: str = "apollyon",
     analysis: str | None = None,
+    student_prompts: str | None = None,
+    cancel_control: GenerationControl | None = None,
 ) -> str:
+    if cancel_control is not None:
+        cancel_control.check()
     fixed = _preflight(query, agent, analysis)
     if fixed:
         return fixed
@@ -241,20 +493,43 @@ def query_ollama(
         raise ModelGuardError(reason)
 
     with _generation_lock:
+        if cancel_control is not None:
+            cancel_control.check()
         # Re-check after waiting: another request may have just loaded the model.
         reason = model_guard_reason()
         if reason:
             raise ModelGuardError(reason)
 
-        resp = _post_chat(_payload(query, contexts, history, False, agent, analysis))
+        resp = _post_chat(
+            _payload(
+                query, contexts, history, True, agent, analysis,
+                student_prompts=student_prompts,
+            ),
+            stream=True,
+            cancel_control=cancel_control,
+        )
+        parts: list[str] = []
         try:
-            data = resp.json()
-        except ValueError as exc:
-            raise OllamaError("Ollama returned a non-JSON response.") from exc
-        content = (data.get("message") or {}).get("content") or ""
+            for token in _iter_stream(resp, cancel_control):
+                parts.append(token)
+            if cancel_control is not None:
+                cancel_control.check()
+        finally:
+            resp.close()
+        content = "".join(parts)
         if not content.strip():
             raise OllamaError("Ollama returned an empty response.")
-        return moderate_output(content)
+        previous = [
+            str(turn.get("content") or "")
+            for turn in (history or [])
+            if isinstance(turn, dict) and turn.get("role") == "assistant"
+        ]
+        cleaned = clean_model_output(
+            content, query=query, previous_assistant=previous
+        )
+        if not cleaned.strip():
+            raise OllamaError("Ollama returned only a copy of the prompt.")
+        return moderate_output(cleaned)
 
 
 def stream_ollama(
@@ -264,7 +539,11 @@ def stream_ollama(
     *,
     agent: str = "apollyon",
     analysis: str | None = None,
+    student_prompts: str | None = None,
+    cancel_control: GenerationControl | None = None,
 ) -> Iterator[str]:
+    if cancel_control is not None:
+        cancel_control.check()
     fixed = _preflight(query, agent, analysis)
     if fixed:
         yield fixed
@@ -275,18 +554,20 @@ def stream_ollama(
         raise ModelGuardError(reason)
 
     with _generation_lock:
-        with _post_chat(_payload(query, contexts, history, True, agent, analysis), stream=True) as resp:
-            try:
-                for line in resp.iter_lines():
-                    if not line:
-                        continue
-                    try:
-                        token = json.loads(line)["message"].get("content") or ""
-                    except Exception:
-                        continue
-                    if token:
-                        yield token
-            except requests.exceptions.ReadTimeout as exc:
-                raise OllamaError(
-                    f"Ollama stopped streaming after {OLLAMA_TIMEOUT}s."
-                ) from exc
+        if cancel_control is not None:
+            cancel_control.check()
+        reason = model_guard_reason()
+        if reason:
+            raise ModelGuardError(reason)
+        resp = _post_chat(
+            _payload(
+                query, contexts, history, True, agent, analysis,
+                student_prompts=student_prompts,
+            ),
+            stream=True,
+            cancel_control=cancel_control,
+        )
+        try:
+            yield from _iter_stream(resp, cancel_control)
+        finally:
+            resp.close()

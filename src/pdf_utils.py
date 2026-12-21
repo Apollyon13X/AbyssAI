@@ -1,7 +1,90 @@
 """~/AbyssAI/src/pdf_utils.py — extract PDF text, overlapping chunks + confidential information sources."""
+import os
+import shutil
+import uuid
 from pathlib import Path
 from typing import List, Dict, Any
 from src.config import CHUNK_SIZE, CHUNK_STRIDE
+
+
+def _safe_pdf_name(filename: str) -> str:
+    raw = str(filename or "").replace("\\", "/")
+    name = raw.rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if ch >= " " and ch != "\x7f").strip().strip(".")
+    if not name or not name.lower().endswith(".pdf"):
+        raise ValueError("Only PDF files are accepted.")
+    stem = name[:-4].rstrip(" .") or "upload"
+    suffix = ".pdf"
+    while len((stem + suffix).encode("utf-8")) > 240 and stem:
+        stem = stem[:-1]
+    return stem + suffix
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                ca = fa.read(1024 * 1024)
+                cb = fb.read(1024 * 1024)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
+
+
+def save_pdf_stream(stream, filename: str, pdf_root: Path) -> tuple[Path, bool]:
+    """Save an uploaded PDF into the private shelf.
+
+    Returns (path, created). Identical content already on the shelf is treated
+    as a duplicate; a different file with the same name gets a numbered name
+    instead of overwriting an existing book. No content filtering is applied.
+    """
+    root = Path(pdf_root)
+    root.mkdir(parents=True, exist_ok=True)
+    safe = _safe_pdf_name(filename)
+    tmp = root / f".upload-{uuid.uuid4().hex}.tmp"
+    try:
+        head = stream.read(1024)
+        if isinstance(head, bytearray):
+            head = bytes(head)
+        if not isinstance(head, bytes) or b"%PDF-" not in head:
+            raise ValueError("File is not a valid PDF.")
+        with open(tmp, "xb") as handle:
+            handle.write(head)
+            shutil.copyfileobj(stream, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        base = root / safe
+        target = base
+        counter = 2
+        while target.exists():
+            if _same_file(tmp, target):
+                tmp.unlink(missing_ok=True)
+                return target, False
+            target = root / f"{base.stem} ({counter}){base.suffix}"
+            counter += 1
+        os.replace(tmp, target)
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        return target, True
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+def save_pdf_path(source: str | Path, pdf_root: Path) -> tuple[Path, bool]:
+    src = Path(source)
+    with open(src, "rb") as stream:
+        return save_pdf_stream(stream, src.name, pdf_root)
 
 
 def pdf_to_text(path: Path) -> str:

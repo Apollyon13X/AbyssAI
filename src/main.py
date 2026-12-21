@@ -9,18 +9,35 @@ import base64
 from datetime import datetime
 from pathlib import Path
 import sys
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import webview
 
-from src.api_client import OllamaError, check_ollama_health, model_guard_reason, query_ollama
-from src.config import ABYSS_ROOT, INDEX_PATH, OLLAMA_MODEL, PDF_ROOT, RESEARCH_SLOTS
-from src.index import load_prebuilt_index, process_pdfs, search
-from src.pdf_utils import process_info_sources
-from src.prompt import AGENTS, ANALYSIS_MARKER, FULL_ANALYSIS_INSTRUCTION, unwelcome as pick_unwelcome
+from src.api_client import (
+    GenerationCancelled,
+    GenerationControl,
+    OllamaError,
+    check_ollama_health,
+    model_guard_reason,
+    query_ollama,
+)
+from src.config import ABYSS_ROOT, OLLAMA_MODEL, PDF_ROOT, RESEARCH_SLOTS
+from src.index import index_path_for, load_prebuilt_index, process_pdfs, search
+from src.pdf_utils import process_info_sources, save_pdf_path
+from src.prompt import (
+    AGENTS,
+    ANALYSIS_MARKER,
+    FULL_ANALYSIS_INSTRUCTION,
+    analysis_marker_present,
+    unwelcome as pick_unwelcome,
+)
 from src.safety import analysis_has_crisis_markers, crisis_reply, screen_query
 from src.system_health import storage_status
+
+# Non-default PDF roots keep their own index so the repo's real index is never touched.
+INDEX_FILE = index_path_for(PDF_ROOT)
 
 # Research command auto-numbering slots (research_0 through research_110)
 research_counter = -1
@@ -89,6 +106,8 @@ HTML = r"""<!DOCTYPE html>
   #pdfroot { font-family: var(--mono); font-size: 10px; color: var(--faint); overflow-wrap: anywhere; }
   button.primary { width: 100%; height: 42px; border: 1px solid var(--gold); border-radius: 2px; background: var(--gold); color: #0a0805; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; transition: background .2s, box-shadow .2s; }
   button.primary:hover:not(:disabled) { background: var(--gold-hi); box-shadow: 0 0 24px rgb(201 161 90 / 0.26); }
+  button.upload-btn { width: 100%; height: 40px; margin-bottom: 8px; border: 1px solid rgb(201 161 90 / 0.55); border-radius: 2px; background: transparent; color: var(--gold-hi); font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; transition: background .2s, border-color .2s; }
+  button.upload-btn:hover:not(:disabled) { background: rgb(201 161 90 / 0.14); border-color: var(--gold-hi); }
   #status { margin-top: 10px; min-height: 16px; font-family: var(--mono); font-size: 10px; color: var(--dim); }
   #storage-warning, #model-warning { margin-top: 10px; padding: 9px; border: 1px solid rgb(179 86 46 / 0.65); border-radius: 2px; background: rgb(126 30 42 / 0.22); color: #f0cfc6; font-size: 11.5px; line-height: 1.45; }
   #research-counter { margin-top: 12px; font-family: var(--mono); font-size: 9.5px; color: var(--gold); letter-spacing: 0.03em; }
@@ -134,6 +153,9 @@ HTML = r"""<!DOCTYPE html>
   textarea::placeholder { color: var(--dim); font-style: italic; }
   .send-btn { flex: 0 0 auto; height: 40px; padding: 0 15px; border: 1px solid var(--gold); border-radius: 2px; background: var(--gold); color: #0a0805; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; transition: background .2s, box-shadow .2s; }
   .send-btn:hover:not(:disabled) { background: var(--gold-hi); box-shadow: 0 0 24px rgb(201 161 90 / 0.26); }
+  .stop-btn { flex: 0 0 auto; height: 40px; padding: 0 14px; border: 1px solid rgb(229 139 123 / 0.75); border-radius: 2px; background: rgb(126 30 42 / 0.28); color: #f3c8be; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; transition: background .2s, border-color .2s; }
+  .stop-btn:hover:not(:disabled) { background: rgb(126 30 42 / 0.48); border-color: var(--danger); }
+  .stop-btn:disabled { opacity: .65; }
   .hint { text-align: center; font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.02em; color: var(--dim); margin: 7px 0 0; }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   @media (max-width: 780px) {
@@ -171,6 +193,7 @@ HTML = r"""<!DOCTYPE html>
         <li class="voice-g"><strong>Abyss Guide</strong>The way out. One foothold at a time, after full analysis.</li>
       </ul>
       <p id="pdfroot"></p>
+      <button class="upload-btn" id="upload" type="button" title="Upload any PDFs to the private shelf for Professor Apollyon to read">Upload PDFs</button>
       <button class="primary" id="process" type="button">Process library</button>
       <p id="status" role="status"></p>
       <p id="storage-warning" hidden></p>
@@ -182,7 +205,7 @@ HTML = r"""<!DOCTYPE html>
         <div class="empty" id="empty">
           <div class="kicker">Private reading room · three voices</div>
           <h2>What is actually <em>happening?</em></h2>
-          <p>Speak plainly. Choose a voice below, or type <code>/research &lt;topic&gt;</code> to send the research arm out. Use <strong>Full analysis</strong> when Professor Apollyon has enough of the pattern to read it whole — that unlocks Abyss Guide.</p>
+          <p>Speak plainly. Choose a voice below, or type <code>/research &lt;topic&gt;</code> to send the research arm out. Use <strong>Full analysis</strong> when Professor Apollyon has enough of the pattern to read it whole — when he ends with <strong>Analysis Complete</strong>, the room switches automatically to Abyss Guide.</p>
         </div>
       </div>
       <div class="composer-wrap">
@@ -198,9 +221,10 @@ HTML = r"""<!DOCTYPE html>
           <form class="composer" id="form" autocomplete="off">
             <label class="sr-only" for="q" style="position:absolute;left:-9999px">Message</label>
             <textarea id="q" placeholder="Speak plainly. What is actually happening?" rows="1" enterkeyhint="send"></textarea>
+            <button class="stop-btn" id="stop-btn" type="button" hidden title="Stop the current generation">Stop ■</button>
             <button class="send-btn" id="send-btn" type="submit" title="Send">Send ↵</button>
           </form>
-          <p class="hint">Enter sends · Shift+Enter adds a line · Full analysis unlocks Abyss Guide</p>
+          <p class="hint">Enter sends · Shift+Enter adds a line · Stop cancels the current request · Analysis Complete switches to Abyss Guide</p>
         </div>
       </div>
     </div>
@@ -221,11 +245,14 @@ HTML = r"""<!DOCTYPE html>
   const researchCounter = document.getElementById('research-counter');
   const input = document.getElementById('q');
   const sendBtn = document.getElementById('send-btn');
+  const stopBtn = document.getElementById('stop-btn');
+  const uploadBtn = document.getElementById('upload');
+  const processBtn = document.getElementById('process');
   const analysisBtn = document.getElementById('analysis-btn');
   const form = document.getElementById('form');
   const tabs = Array.from(document.querySelectorAll('.agent-tab'));
 
-  let state = { agent: 'apollyon', busy: false, analyzing: false, analysisComplete: false, researchFilled: 0, researchTotal: 0 };
+  let state = { agent: 'apollyon', busy: false, stopping: false, uploading: false, analyzing: false, analysisComplete: false, researchFilled: 0, researchTotal: 0 };
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -286,8 +313,13 @@ HTML = r"""<!DOCTYPE html>
     });
     input.placeholder = AGENT_META[state.agent].placeholder;
     sendBtn.disabled = state.busy;
+    stopBtn.hidden = !state.busy;
+    stopBtn.disabled = state.stopping;
+    stopBtn.textContent = state.stopping ? 'Stopping…' : 'Stop ■';
     analysisBtn.disabled = state.busy;
     analysisBtn.textContent = state.analyzing ? 'Analyzing…' : 'Full analysis';
+    uploadBtn.disabled = state.busy || state.uploading;
+    processBtn.disabled = state.busy || state.uploading;
   }
 
   function setAgent(agent) {
@@ -324,10 +356,38 @@ HTML = r"""<!DOCTYPE html>
     scrollBottom();
   }
 
-  function unlockGuide() {
+  function unlockGuide({ auto = false } = {}) {
     state.analysisComplete = true;
+    if (auto) state.agent = 'guide';
     updateUI();
     addUnlockBanner();
+    if (auto) {
+      showStatus('Analysis complete. Switched to Abyss Guide.', 4500);
+      input.focus();
+    }
+  }
+
+  async function stopGeneration() {
+    if (!state.busy || state.stopping) return;
+    state.stopping = true;
+    updateUI();
+    try {
+      // The request may still be starting or fetching sources before the
+      // model control exists, so keep asking until it is actually stopped.
+      for (let attempt = 0; attempt < 50 && state.busy && state.stopping; attempt += 1) {
+        const result = await window.pywebview.api.cancel();
+        if (result && result.cancelled) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (state.busy) {
+        state.stopping = false;
+        updateUI();
+      }
+    } catch (err) {
+      state.stopping = false;
+      updateUI();
+      showStatus('Could not stop generation: ' + String(err), 4000);
+    }
   }
 
   async function refresh() {
@@ -347,14 +407,21 @@ HTML = r"""<!DOCTYPE html>
     const t = String(topic || '').trim();
     if (!t) { addBot('whisperer', 'Usage: /research <topic>'); return; }
     if (state.busy) return;
-    state.busy = true; updateUI();
-    addStudent(`/research ${t}`);
+    state.busy = true; state.stopping = false; updateUI();
+    const studentEl = addStudent(`/research ${t}`);
     const bubble = addBot('whisperer', 'Abyss Whisperer is digging…', { thinking: true });
     showStatus('Researching…', 0);
     try {
       const api = window.pywebview.api;
       const fn = typeof api.start_research === 'function' ? api.start_research : api.startResearch;
       const result = await fn(t);
+      if (result === 'Generation stopped.') {
+        studentEl.remove();
+        setBubble(bubble, 'Generation stopped.');
+        showStatus('Research stopped.', 4000);
+        await refresh();
+        return;
+      }
       setBubble(bubble, result, { crisis: /stopping the role-play/i.test(String(result)) });
       showStatus('Research complete');
       await refresh();
@@ -362,7 +429,7 @@ HTML = r"""<!DOCTYPE html>
       setBubble(bubble, 'Research failed: ' + String(err));
       showStatus('Research error');
     } finally {
-      state.busy = false; updateUI(); input.focus();
+      state.busy = false; state.stopping = false; updateUI(); input.focus();
     }
   }
 
@@ -372,20 +439,32 @@ HTML = r"""<!DOCTYPE html>
       addBot('apollyon', 'Analysis bridge is unavailable.');
       return;
     }
-    state.busy = true; state.analyzing = true; updateUI();
+    const wasComplete = state.analysisComplete;
+    state.busy = true; state.analyzing = true; state.stopping = false; updateUI();
     const bubble = addBot('apollyon', 'Professor Apollyon is writing the full analysis…', { thinking: true });
     try {
       const result = await window.pywebview.api.run_analysis();
       const reply = result && typeof result === 'object' ? result.response : String(result);
       const crisis = Boolean(result && result.status === 'crisis');
-      if (result && result.status === 'empty') {
+      if (result && result.status === 'cancelled') {
+        setBubble(bubble, reply || 'Generation stopped.');
+        showStatus('Analysis stopped.', 4000);
+      } else if (result && result.status === 'empty') {
         bubble.wrap.remove();
         showStatus(reply || 'Speak with Professor Apollyon first.', 4000);
       } else {
         setBubble(bubble, reply, { crisis });
-        if (result && result.analysis_complete) {
-          unlockGuide();
-          showStatus('Full analysis sealed. Abyss Guide is unlocked.');
+        if (result && result.status === 'ok' && result.analysis_complete) {
+          if (!wasComplete) {
+            unlockGuide({ auto: true });
+            showStatus('Full analysis sealed. Switched to Abyss Guide.', 4500);
+          } else {
+            state.analysisComplete = true;
+            updateUI();
+            showStatus('Full analysis sealed. Abyss Guide is unlocked.', 4000);
+          }
+        } else if (result && result.status === 'crisis') {
+          showStatus('Crisis resources returned. Abyss Guide was not unlocked.', 4500);
         } else if (result && result.status === 'model_error') {
           showStatus('Analysis was not completed — the model layer is unavailable.');
         }
@@ -394,7 +473,7 @@ HTML = r"""<!DOCTYPE html>
       setBubble(bubble, 'Analysis failed: ' + String(err));
       showStatus('Analysis error');
     } finally {
-      state.busy = false; state.analyzing = false; updateUI(); input.focus();
+      state.busy = false; state.analyzing = false; state.stopping = false; updateUI(); input.focus();
     }
   }
 
@@ -435,18 +514,37 @@ HTML = r"""<!DOCTYPE html>
       showStatus('Abyss Guide is locked until Professor Apollyon completes a full psyche analysis.');
       return;
     }
+    const agent = state.agent;
     input.value = '';
     autoResize();
-    state.busy = true; updateUI();
-    addStudent(text);
-    const bubble = addBot(state.agent, `${AGENT_META[state.agent].name} is reading…`, { thinking: true });
+    state.busy = true; state.stopping = false; updateUI();
+    const studentEl = addStudent(text);
+    const bubble = addBot(agent, `${AGENT_META[agent].name} is reading…`, { thinking: true });
     try {
-      const reply = await window.pywebview.api.consult(text, state.agent);
+      const api = window.pywebview.api;
+      const reply = await api.consult(text, agent);
+      let meta = null;
+      try {
+        if (typeof api.last_turn === 'function') meta = await api.last_turn();
+      } catch (_err) { meta = null; }
+      const wasCancelled = meta && meta.status === 'cancelled';
+      if (wasCancelled || (!meta && reply === 'Generation stopped.')) {
+        studentEl.remove();
+        setBubble(bubble, 'Generation stopped.');
+        if (!input.value.trim()) { input.value = text; autoResize(); }
+        showStatus('Generation stopped. Draft restored.', 4000);
+        await refresh();
+        return;
+      }
       setBubble(bubble, reply, { crisis: /stopping the role-play/i.test(String(reply)) });
+      if (meta && meta.analysis_triggered && meta.analysis_complete) {
+        unlockGuide({ auto: true });
+      }
+      await refresh();
     } catch (err) {
       setBubble(bubble, 'The room is silent: ' + String(err));
     } finally {
-      state.busy = false; updateUI(); input.focus();
+      state.busy = false; state.stopping = false; updateUI(); input.focus();
     }
   }
 
@@ -464,9 +562,29 @@ HTML = r"""<!DOCTYPE html>
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); submitText(); });
   analysisBtn.addEventListener('click', runAnalysis);
+  stopBtn.addEventListener('click', stopGeneration);
   tabs.forEach((tab) => tab.addEventListener('click', () => { if (!tab.disabled) setAgent(tab.dataset.agent); }));
 
-  document.getElementById('process').addEventListener('click', async () => {
+  uploadBtn.addEventListener('click', async () => {
+    if (state.busy || state.uploading) return;
+    state.uploading = true; updateUI();
+    showStatus('Choose PDFs to upload…', 0);
+    try {
+      const result = await window.pywebview.api.upload_pdfs();
+      const message = result && typeof result === 'object'
+        ? (result.message || result.error || 'Upload finished.')
+        : String(result);
+      showStatus(message, 5500);
+      await refresh();
+    } catch (err) {
+      showStatus('Upload failed: ' + String(err), 4500);
+    } finally {
+      state.uploading = false; updateUI();
+    }
+  });
+
+  processBtn.addEventListener('click', async () => {
+    if (state.busy || state.uploading) return;
     showStatus('Indexing…', 0);
     try {
       showStatus(await window.pywebview.api.process(), 3000);
@@ -493,7 +611,7 @@ class Bridge:
     """Python bridge for the desktop webview: three voices, gated Guide."""
 
     def __init__(self) -> None:
-        self.meta, _ = load_prebuilt_index()
+        self.meta, _ = load_prebuilt_index(INDEX_FILE)
         self.history: list[dict] = []          # Professor Apollyon's thread
         self.histories: dict[str, list[dict]] = {
             "apollyon": self.history,
@@ -502,9 +620,41 @@ class Bridge:
         }
         self.analysis_text = ""
         self.analysis_complete = False
-        self.storage = storage_status(ABYSS_ROOT, INDEX_PATH, PDF_ROOT)
+        self.storage = storage_status(ABYSS_ROOT, INDEX_FILE, PDF_ROOT)
         self.live = check_ollama_health()
         self.model_warning = model_guard_reason() if self.live else ""
+        self.window = None
+        self._control_lock = threading.Lock()
+        self._active_control: GenerationControl | None = None
+        self._last_turn: dict = {}
+
+    # --- generation control -------------------------------------------------
+
+    def _new_control(self) -> GenerationControl:
+        control = GenerationControl()
+        with self._control_lock:
+            self._active_control = control
+        return control
+
+    def _clear_control(self, control: GenerationControl) -> None:
+        with self._control_lock:
+            if self._active_control is control:
+                self._active_control = None
+
+    def cancel(self) -> dict:
+        """Stop the active Ollama request and let the waiting call unwind."""
+        with self._control_lock:
+            control = self._active_control
+        if control is None:
+            return {"status": "idle", "cancelled": False}
+        control.cancel()
+        return {"status": "cancelling", "cancelled": True}
+
+    def _set_last(self, **info) -> None:
+        self._last_turn = dict(info)
+
+    def last_turn(self) -> dict:
+        return dict(self._last_turn)
 
     # --- status -------------------------------------------------------------
 
@@ -525,6 +675,7 @@ class Bridge:
             "agents": list(AGENTS),
             "analysis_complete": self.analysis_complete,
             "guide_locked": not self.analysis_complete,
+            "busy": self._active_control is not None,
         }
 
     def unwelcome(self) -> str:
@@ -533,13 +684,103 @@ class Bridge:
     # --- library ------------------------------------------------------------
 
     def process(self) -> str:
+        self.storage = storage_status(ABYSS_ROOT, INDEX_FILE, PDF_ROOT)
         if not self.storage["writable"]:
             return self.storage["warning"]
         try:
-            self.meta = process_pdfs()
+            self.meta = process_pdfs(PDF_ROOT, INDEX_FILE)
         except Exception as exc:
             return str(exc)
         return f"Indexed {len(self.meta)} passages."
+
+    def upload_pdfs(self) -> dict:
+        """Pick any PDF(s) in a native dialog, save them privately, and index."""
+        self.storage = storage_status(ABYSS_ROOT, INDEX_FILE, PDF_ROOT)
+        if not self.storage["writable"]:
+            return {
+                "status": "read_only",
+                "error": self.storage["warning"],
+                "message": self.storage["warning"],
+            }
+        window = self.window
+        if window is None:
+            try:
+                window = webview.windows[0] if webview.windows else None
+            except Exception:
+                window = None
+        if window is None:
+            message = "Upload dialog is unavailable."
+            return {"status": "error", "error": message, "message": message}
+        try:
+            dialog_enum = getattr(webview, "FileDialog", None)
+            dialog_type = dialog_enum.OPEN if dialog_enum is not None else getattr(webview, "OPEN_DIALOG", 10)
+            PDF_ROOT.mkdir(parents=True, exist_ok=True)
+            selected = window.create_file_dialog(
+                dialog_type,
+                directory=str(PDF_ROOT),
+                allow_multiple=True,
+                file_types=("PDF files (*.pdf;*.PDF)",),
+            )
+        except Exception as exc:
+            message = f"Upload dialog failed: {exc}"
+            return {"status": "error", "error": message, "message": message}
+        if not selected:
+            return {"status": "cancelled", "message": "No PDFs selected."}
+        if isinstance(selected, (str, Path)):
+            selected = [selected]
+
+        uploaded: list[str] = []
+        skipped: list[str] = []
+        errors: list[dict] = []
+        for item in selected:
+            try:
+                path, created = save_pdf_path(str(item), PDF_ROOT)
+                (uploaded if created else skipped).append(path.name)
+            except Exception as exc:
+                errors.append({
+                    "filename": Path(str(item)).name,
+                    "error": str(exc),
+                })
+        if not uploaded and not skipped:
+            message = errors[0]["error"] if errors else "No valid PDFs were uploaded."
+            return {
+                "status": "invalid_pdf",
+                "error": message,
+                "message": message,
+                "errors": errors,
+            }
+        try:
+            self.meta = process_pdfs(PDF_ROOT, INDEX_FILE)
+        except Exception as exc:
+            message = f"Upload saved, but indexing failed: {exc}"
+            return {
+                "status": "index_error",
+                "error": message,
+                "message": message,
+                "uploaded": len(uploaded),
+                "skipped": len(skipped),
+                "uploaded_files": uploaded,
+                "skipped_files": skipped,
+                "errors": errors,
+            }
+        pdfs = len({m.get("pdf_name") for m in self.meta})
+        parts = [f"Uploaded {len(uploaded)} PDF{'' if len(uploaded) == 1 else 's'}"]
+        if skipped:
+            parts.append(f"{len(skipped)} already on shelf")
+        if errors:
+            parts.append(f"{len(errors)} rejected")
+        message = f"{', '.join(parts)} · indexed {pdfs} folios · {len(self.meta)} passages."
+        return {
+            "status": "uploaded",
+            "message": message,
+            "uploaded": len(uploaded),
+            "skipped": len(skipped),
+            "uploaded_files": uploaded,
+            "skipped_files": skipped,
+            "errors": errors,
+            "pdfs_processed": pdfs,
+            "chunks_created": len(self.meta),
+        }
 
     # --- helpers ------------------------------------------------------------
 
@@ -549,7 +790,6 @@ class Bridge:
             {"role": "user", "content": user},
             {"role": "assistant", "content": reply},
         ])
-        del history[:-16]
 
     def _library_only(self, query: str, hits: list[dict]) -> str:
         if not hits:
@@ -567,6 +807,20 @@ class Bridge:
 
     def _crisis_text(self) -> str:
         return crisis_reply()
+
+    def _student_prompts(self) -> str:
+        """All of the student's own prompts for Abyss Guide (no truncation)."""
+        prompts: list[str] = []
+        for message in self.history:
+            if not isinstance(message, dict) or message.get("role") != "user":
+                continue
+            text = str(message.get("content") or "").strip()
+            if not text or text.startswith("/"):
+                continue
+            if text in {"Give me a full psyche analysis.", FULL_ANALYSIS_INSTRUCTION}:
+                continue
+            prompts.append(text)
+        return "\n\n---\n\n".join(prompts)
 
     # --- voices -------------------------------------------------------------
 
@@ -587,22 +841,77 @@ class Bridge:
         crisis = screen_query(query)
         if crisis:
             self._remember(agent, query, crisis)
+            self._set_last(
+                status="crisis",
+                agent=agent,
+                response=crisis,
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
             return crisis
 
         if agent == "guide":
             return self.guide(query).get("response", "")
 
         hits = search(self.meta, query, k=5)
+        status = "ok"
         if self.live:
+            control = self._new_control()
             try:
                 reply = query_ollama(
-                    query, hits, self.histories.get(agent, []), agent=agent
+                    query,
+                    hits,
+                    self.histories.get(agent, []),
+                    agent=agent,
+                    cancel_control=control,
                 )
+            except GenerationCancelled:
+                self._set_last(
+                    status="cancelled",
+                    cancelled=True,
+                    agent=agent,
+                    response="Generation stopped.",
+                    analysis_complete=self.analysis_complete,
+                    analysis_triggered=False,
+                )
+                return "Generation stopped."
             except Exception as exc:
                 reply = self._library_only(query, hits) + f"\n\n(Model failed: {exc})"
+                status = "model_error"
+            finally:
+                self._clear_control(control)
         else:
             reply = self._library_only(query, hits)
+
+        if status == "ok" and reply == crisis_reply():
+            status = "crisis"
+        elif (
+            status == "ok"
+            and agent == "apollyon"
+            and analysis_marker_present(reply)
+            and analysis_has_crisis_markers(reply)
+        ):
+            reply = crisis_reply()
+            status = "crisis"
+
+        triggered = bool(
+            status == "ok"
+            and agent == "apollyon"
+            and analysis_marker_present(reply)
+            and not analysis_has_crisis_markers(reply)
+        )
+        if triggered:
+            self.analysis_text = reply
+            self.analysis_complete = True
+
         self._remember(agent, query, reply)
+        self._set_last(
+            status=status,
+            agent=agent,
+            response=reply,
+            analysis_complete=self.analysis_complete,
+            analysis_triggered=triggered,
+        )
         return reply
 
     def run_analysis(self) -> dict:
@@ -620,12 +929,20 @@ class Bridge:
                 "response": "Speak with Professor Apollyon first; there is nothing to analyze yet.",
             }
 
-        corpus = "\n".join(user_queries[-3:])[:2000]
+        # No cap: the analysis reads every prompt the student has given.
+        corpus = "\n\n".join(user_queries)
         hits = search(self.meta, corpus, k=5)
 
-        if analysis_has_crisis_markers("\n".join(user_queries)):
+        if analysis_has_crisis_markers(corpus):
             reply = crisis_reply()
             self._remember("apollyon", "Give me a full psyche analysis.", reply)
+            self._set_last(
+                status="crisis",
+                agent="apollyon",
+                response=reply,
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
             return {
                 "status": "crisis",
                 "analysis_complete": self.analysis_complete,
@@ -634,43 +951,94 @@ class Bridge:
 
         if not self.live:
             reply = self._library_only(corpus, hits) + "\n\n(Analysis not completed; model offline.)"
+            self._set_last(
+                status="model_error",
+                agent="apollyon",
+                response=reply,
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
             return {
                 "status": "model_error",
                 "analysis_complete": self.analysis_complete,
                 "response": reply,
             }
 
+        control = self._new_control()
         try:
             reply = query_ollama(
                 FULL_ANALYSIS_INSTRUCTION,
                 hits,
                 self.history,
                 agent="apollyon",
+                cancel_control=control,
             )
+        except GenerationCancelled:
+            self._set_last(
+                status="cancelled",
+                cancelled=True,
+                agent="apollyon",
+                response="Generation stopped.",
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
+            return {
+                "status": "cancelled",
+                "cancelled": True,
+                "analysis_complete": self.analysis_complete,
+                "response": "Generation stopped.",
+            }
         except Exception as exc:
             reply = self._library_only(corpus, hits) + f"\n\n(Model failed: {exc})"
+            self._set_last(
+                status="model_error",
+                agent="apollyon",
+                response=reply,
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
             return {
                 "status": "model_error",
                 "analysis_complete": self.analysis_complete,
                 "response": reply,
             }
+        finally:
+            self._clear_control(control)
 
-        if reply == crisis_reply() or analysis_has_crisis_markers(reply) and "stopping the role-play" in reply:
+        if reply == crisis_reply() or analysis_has_crisis_markers(reply):
+            # Never unlock Guide from a crisis-marked analysis; deliver fixed
+            # local resources instead.
+            reply = crisis_reply()
             self._remember("apollyon", "Give me a full psyche analysis.", reply)
+            self._set_last(
+                status="crisis",
+                agent="apollyon",
+                response=reply,
+                analysis_complete=self.analysis_complete,
+                analysis_triggered=False,
+            )
             return {
                 "status": "crisis",
                 "analysis_complete": self.analysis_complete,
                 "response": reply,
             }
 
-        if ANALYSIS_MARKER not in reply:
+        if not analysis_marker_present(reply):
             reply = reply.rstrip() + f"\n\n{ANALYSIS_MARKER}"
         self.analysis_text = reply
         self.analysis_complete = True
         self._remember("apollyon", "Give me a full psyche analysis.", reply)
+        self._set_last(
+            status="ok",
+            agent="apollyon",
+            response=reply,
+            analysis_complete=True,
+            analysis_triggered=True,
+        )
         return {
             "status": "ok",
             "analysis_complete": True,
+            "analysis_triggered": True,
             "response": reply,
         }
 
@@ -680,7 +1048,7 @@ class Bridge:
         """Abyss Guide: locked until full analysis, crisis always short-circuits."""
         query = (query or "").strip() or "Show me the way out."
         if not self.analysis_complete or not self.analysis_text.strip():
-            return {
+            result = {
                 "status": "locked",
                 "locked": True,
                 "response": (
@@ -688,24 +1056,54 @@ class Bridge:
                     "a full psyche analysis."
                 ),
             }
+            self._set_last(agent="guide", **result)
+            return result
         if screen_query(query) or analysis_has_crisis_markers(self.analysis_text):
             reply = crisis_reply()
-            return {"status": "crisis", "locked": False, "response": reply}
+            result = {"status": "crisis", "locked": False, "response": reply}
+            self._set_last(agent="guide", **result)
+            return result
         if not self.live:
             reply = "Abyss Guide is silent: the model layer is unavailable (offline)."
-            return {"status": "model_error", "locked": False, "response": reply}
+            result = {"status": "model_error", "locked": False, "response": reply}
+            self._set_last(agent="guide", **result)
+            return result
+        control = self._new_control()
         try:
-            reply = query_ollama(query, [], [], agent="guide", analysis=self.analysis_text)
+            reply = query_ollama(
+                query,
+                [],
+                [],
+                agent="guide",
+                analysis=self.analysis_text,
+                student_prompts=self._student_prompts(),
+                cancel_control=control,
+            )
+        except GenerationCancelled:
+            result = {
+                "status": "cancelled",
+                "cancelled": True,
+                "locked": False,
+                "response": "Generation stopped.",
+            }
+            self._set_last(agent="guide", **result)
+            return result
         except Exception as exc:
-            return {
+            result = {
                 "status": "model_error",
                 "locked": False,
                 "response": f"Abyss Guide is silent: the model layer is unavailable ({exc}).",
             }
+            self._set_last(agent="guide", **result)
+            return result
+        finally:
+            self._clear_control(control)
         status = "crisis" if reply == crisis_reply() else "ok"
         if status == "ok":
             self._remember("guide", query, reply)
-        return {"status": status, "locked": False, "response": reply}
+        result = {"status": status, "locked": False, "response": reply}
+        self._set_last(agent="guide", **result)
+        return result
 
     # --- /research workflow -------------------------------------------------
 
@@ -727,53 +1125,90 @@ class Bridge:
         crisis = screen_query(topic)
         if crisis:
             self._remember("whisperer", f"/research {topic}", crisis)
+            self._set_last(
+                status="crisis", agent="whisperer", response=crisis,
+                analysis_complete=self.analysis_complete, analysis_triggered=False,
+            )
             return crisis
+        self.storage = storage_status(ABYSS_ROOT, INDEX_FILE, PDF_ROOT)
         if not self.storage["writable"]:
             return self.storage["warning"]
         slot = self._assign_research_slot(topic)
         if slot is None:
             return f"All {RESEARCH_SLOTS} research slots are occupied."
 
-        # Step 1: gather sources (best effort; failures are non-fatal).
-        sources: dict = {}
+        control = self._new_control()
         try:
-            sources = process_info_sources(topic, PDF_ROOT)
-        except Exception as exc:
-            print(f"Source fetch failed: {exc}")
-
-        # Step 2: index local/fetched PDFs when present.
-        try:
-            if PDF_ROOT.exists() and any(PDF_ROOT.rglob("*.pdf")):
-                self.meta = process_pdfs()
-            else:
-                self.meta, _ = load_prebuilt_index()
-        except Exception as exc:
-            print(f"PDF indexing failed: {exc}")
-
-        # Step 3: search for relevant passages.
-        hits = search(self.meta, topic, k=5)
-
-        # Step 4: Abyss Whisperer answers in its five-section shape.
-        if self.live:
+            # Step 1: gather sources (best effort; failures are non-fatal).
+            sources: dict = {}
             try:
-                reply = query_ollama(
-                    topic, hits, self.histories["whisperer"], agent="whisperer"
-                )
+                if not control.cancelled:
+                    sources = process_info_sources(topic, PDF_ROOT)
             except Exception as exc:
-                reply = self._library_only(topic, hits) + f"\n\n(Model failed: {exc})"
-        else:
-            reply = self._library_only(topic, hits)
+                print(f"Source fetch failed: {exc}")
 
-        self._remember("whisperer", f"/research {topic}", reply)
+            if control.cancelled:
+                research_slots[slot] = None
+                self._set_last(
+                    status="cancelled", cancelled=True, agent="whisperer",
+                    response="Generation stopped.",
+                    analysis_complete=self.analysis_complete,
+                    analysis_triggered=False,
+                )
+                return "Generation stopped."
 
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        return (
-            f"[Research Slot {slot}] research_{slot} · Abyss Whisperer\n"
-            f"Topic: {topic}\n"
-            f"Fetched confidential sources: {len(sources)}\n"
-            f"Indexed passages: {len(self.meta)}\n"
-            f"Timestamp: {timestamp}\n\n{reply}"
-        )
+            # Step 2: index local/fetched PDFs when present.
+            try:
+                if PDF_ROOT.exists() and any(PDF_ROOT.rglob("*.pdf")):
+                    self.meta = process_pdfs(PDF_ROOT, INDEX_FILE)
+                else:
+                    self.meta, _ = load_prebuilt_index(INDEX_FILE)
+            except Exception as exc:
+                print(f"PDF indexing failed: {exc}")
+
+            # Step 3: search for relevant passages.
+            hits = search(self.meta, topic, k=5)
+
+            # Step 4: Abyss Whisperer answers in its five-section shape.
+            if self.live:
+                try:
+                    reply = query_ollama(
+                        topic,
+                        hits,
+                        self.histories["whisperer"],
+                        agent="whisperer",
+                        cancel_control=control,
+                    )
+                except GenerationCancelled:
+                    research_slots[slot] = None
+                    self._set_last(
+                        status="cancelled", cancelled=True, agent="whisperer",
+                        response="Generation stopped.",
+                        analysis_complete=self.analysis_complete,
+                        analysis_triggered=False,
+                    )
+                    return "Generation stopped."
+                except Exception as exc:
+                    reply = self._library_only(topic, hits) + f"\n\n(Model failed: {exc})"
+            else:
+                reply = self._library_only(topic, hits)
+
+            self._remember("whisperer", f"/research {topic}", reply)
+            self._set_last(
+                status="ok", agent="whisperer", response=reply,
+                analysis_complete=self.analysis_complete, analysis_triggered=False,
+            )
+
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            return (
+                f"[Research Slot {slot}] research_{slot} · Abyss Whisperer\n"
+                f"Topic: {topic}\n"
+                f"Fetched confidential sources: {len(sources)}\n"
+                f"Indexed passages: {len(self.meta)}\n"
+                f"Timestamp: {timestamp}\n\n{reply}"
+            )
+        finally:
+            self._clear_control(control)
 
     # Backwards-compatible alias for older cached HTML that calls startResearch.
     startResearch = start_research
@@ -790,15 +1225,17 @@ def main() -> None:
     html = html.replace("__SEAL__", SEAL_SVG)
     icon_path = root / "gui" / "public" / "TG_Group_PFP.png"
     icon = str(icon_path) if icon_path.is_file() else None
+    bridge = Bridge()
     window = webview.create_window(
         "AbyssAI — Whispers From The Void",
         html=html,
-        js_api=Bridge(),
+        js_api=bridge,
         width=1180,
         height=760,
         min_size=(720, 560),
         background_color="#05060a",
     )
+    bridge.window = window
     webview.start(icon=icon)
 
 
