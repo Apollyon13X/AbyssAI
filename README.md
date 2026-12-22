@@ -1,5 +1,7 @@
 # AbyssAI
 
+> **18+ only.** AbyssAI is an adults-only, uncensored private reading room. It contains mature themes, explicit language, and material about psychology, manipulation, power, seduction, and crowd behavior. It is not therapy, medical advice, or a crisis service, and it must not be used by anyone under 18. If you are in danger or thinking about harming yourself, stop and contact local emergency services or a crisis line.
+
 A private reading room with three voices:
 
 - **Professor Apollyon** — psyche analyst and teacher. Precise and calm, never cruel or destructive. Reads the pattern beneath the story; can deliver a structured **full psyche analysis** that ends with `PSYCHE ANALYSIS COMPLETE` (also accepted as `ANALYSIS COMPLETE`). When a completed analysis appears in a reply, the room unlocks and switches to Abyss Guide automatically. Apollyon answers directly without echoing the student's prompt or repeating earlier replies.
@@ -38,6 +40,12 @@ The desktop webview exposes the same three voices: Apollyon / Whisperer / Guide 
 
 Both versions coexist. The web server binds to `127.0.0.1:5000` by default; set `ABYSSAI_HOST=0.0.0.0` to expose it on the LAN (the API token is still required for every data route).
 
+### The Local Knowledge Base
+
+`data/private/` is Apollyon's local knowledge base. In a fresh clone it is empty except for `.keep`; PDFs, OCR text, and the generated index are gitignored and never enter version control. Use **Upload PDFs** or copy files into the folder, then click **Process library**. Processing indexes the files in place and never deletes, moves, or renames them, so the shelf persists and every later run reuses the same books.
+
+Scanned PDFs without a text layer can be OCR'd once into a same-named `.txt` sidecar (UTF-8). For example, `THE 48 LAWS OF POWER - Robert Greene.txt` sits beside `THE 48 LAWS OF POWER - Robert Greene.pdf`; processing reads the sidecar, keeps the original PDF, and indexes the full text. Use any OCR tool (Tesseract, OCRmyPDF, or similar) to produce the text. The six books in the operator's shelf (dark psychology, propaganda, power, seduction, crowd psychology, and realpolitik) stay in `data/private/`; the scanned 48 Laws edition is indexed from its OCR sidecar.
+
 ### Entrance Promo Code & API Token
 
 The entrance screen asks only for a **promo code** — no API token prompt. The default code is `WHISPERS13`; set `ABYSSAI_PROMO_CODE` to change it. The browser sends the code to `POST /unlock`; a correct code is exchanged for the local API token, which is kept in `sessionStorage` only. Eight failed attempts from one address within ten minutes trigger a temporary `429` throttle.
@@ -60,6 +68,7 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 - `/analysis` (or any Apollyon reply ending with the analysis marker) delivers Professor Apollyon's full seven-part analysis; on success the chat is marked complete, Abyss Guide unlocks for that chat only, and the UI switches to Guide automatically; the stored analysis is backfilled for existing chats
 - Abyss Guide answers in five parts: `Current position in the Abyss`, `The next foothold`, `Why this step and no other`, `What the ground feels like after this step`, `The step that becomes available only after this one is done`, using the student's own prompts and Apollyon's completed analysis
 - `Upload PDFs` sits above `Process library` in the web sidebar and desktop panel: arbitrary PDFs (multiple selection, any subject matter, no content filtering) are validated, stored privately under `data/private/` with safe names/dedupe, and indexed for Apollyon
+- `data/private/` is an empty-by-default, gitignored knowledge base; processing indexes PDFs in place and keeps them forever, and a same-named `<book>.txt` OCR sidecar makes scanned books fully searchable without modifying or replacing the PDF
 - `Stop` button in both UIs cancels the in-flight Ollama request (socket closed even while waiting for headers); cancelled prompts are not saved, drafts are restored in the web composer, and model/index gates are always released in cleanup
 - Prompt echoing, wrapper-tag imitation and repeated prior analyses are stripped from model output before display/storage; prompts are not capped, and desktop keeps the full session history instead of truncating
 - Crisis handling: query screening plus output moderation, fixed local crisis reply (no model call), no Guide unlock on crisis chats, and crisis short-circuits even while the model gate is busy or storage is read-only
@@ -67,7 +76,7 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 - Chats live only on this machine in `~/.local/share/abyssai/chats` (override with `ABYSSAI_CHAT_DIR`), directory mode `0700`, JSON files mode `0600`, atomic writes; expired chats are purged on store access
 - PDF export is A4, generated locally with ReportLab and DejaVu fonts (header/footer, expiry notice, page numbers, Unicode-safe)
 - Enter sends, Shift+Enter adds a line in both web and desktop UIs
-- BM25 search over PDFs in `data/private/` (or `ABYSS_PDF_ROOT`); non-default PDF roots use their own `abyss_index.json` and can never overwrite the real index
+- BM25 search over PDFs in `data/private/` (or `ABYSS_PDF_ROOT`), including `<book>.txt` OCR sidecars for scanned books; non-default PDF roots use their own `abyss_index.json` and can never overwrite the real index
 - Best-effort confidential/open-source fetchers; network failures are non-fatal and fall back to the local library plus model answers
 - Output moderation, prompt-injection delimiters, and untrusted-context tagging in all three agents' prompts
 - **Uncensored models only** — all four configured versions are uncensored:
@@ -111,7 +120,7 @@ If you bind to `0.0.0.0`, change both `ABYSSAI_PROMO_CODE` and `ABYSSAI_API_TOKE
 │       ├── app.js                      # Frontend controller, safe Markdown, API
 │       ├── vault.jpg                   # Background texture
 │       └── fonts/                      # Self-hosted WOFF2 fonts
-├── data/private/                       # User-added PDFs (gitignored)
+├── data/private/                       # Knowledge base: PDFs + optional OCR .txt sidecars (gitignored; empty except .keep by default)
 ├── abyss_index.json                    # Generated when library is processed (gitignored)
 └── assets/, abyssai-site/, ...         # Public site, docs and supporting files
 ```
@@ -184,8 +193,9 @@ The install script installs Flask first for the web app, then gracefully handles
 - Cancellation transport tests: socket shutdown cancels before Ollama sends headers and mid-stream; live `/cancel` stops a real model request, releases the gate, saves no partial messages, and the next request succeeds
 - Upload tests: web `/upload-pdf` auth, valid PDF saved privately (`0600`) and indexed, duplicate skipped, invalid file rejected `400`; desktop dialog upload uses the same save helper
 - Prompt hygiene tests: marker variants detected, echoed prompt blocks and repeated prior analyses stripped, wrapper tags neutralised, empty-after-clean handled as model error, unlimited prompt length preserved through store/history/Guide context
+- Knowledge-base integration: all six shelf PDFs indexed in place (8,221 chunks total; the scanned 48 Laws edition contributes 2,939 searchable chunks through its OCR sidecar); re-processing reuses the sidecar and keeps every PDF; sidecar fallback covered by a focused test
 - All shared modules compile; `node --check` passes on web and desktop inline JS
-- `abyss_index.json` (real library) untouched by tests (per-root index isolation verified); real index sha256 `a1121d85676394acdddf0f5ff677d5facee78b7c2c234527586c178831aa385c`
+- `abyss_index.json` (real library) untouched by tests (per-root index isolation verified); real index sha256 `855e3093a554be5d6a66e0223b45ef87b74b881b071dbf8715756c949bada153`
 
 ## Security Defaults
 

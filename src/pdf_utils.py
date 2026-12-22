@@ -87,7 +87,34 @@ def save_pdf_path(source: str | Path, pdf_root: Path) -> tuple[Path, bool]:
         return save_pdf_stream(stream, src.name, pdf_root)
 
 
+def _sidecar_text(path: Path) -> str:
+    """Read an optional OCR text file stored beside a scanned PDF.
+
+    A scanned book has no text layer, so OCR is done once and saved as
+    ``<book>.txt`` next to ``<book>.pdf``. The PDF itself stays in the
+    knowledge base untouched and every later library processing reuses the
+    sidecar.
+    """
+    sidecar = path.with_suffix(".txt")
+    if not sidecar.is_file():
+        return ""
+    try:
+        text = sidecar.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        print(f"Error reading OCR text {sidecar}: {exc}")
+        return ""
+    if text.strip():
+        print(f"Using OCR text sidecar: {sidecar.name}")
+    return text
+
+
 def pdf_to_text(path: Path) -> str:
+    path = Path(path)
+    # A sidecar is authoritative: it lets the operator supply OCR for a
+    # scanned PDF without replacing or modifying the original book.
+    sidecar = _sidecar_text(path)
+    if sidecar.strip():
+        return sidecar.strip()
     try:
         import fitz
     except ImportError as exc:

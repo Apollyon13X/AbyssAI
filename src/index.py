@@ -52,11 +52,17 @@ def process_pdfs(pdf_root: Path | None = None, index_path: Path | None = None) -
     if not pdf_files:
         raise RuntimeError(f"No PDFs found in {root}.")
     meta: List[dict] = []
+    indexed_files = 0
     for pdf_path in pdf_files:
         print(f"Processing {pdf_path.name}...")
         raw = pdf_to_text(pdf_path)
         if not raw.strip():
+            print(
+                f"Skipped {pdf_path.name}: no text layer. "
+                f"Add OCR text as {pdf_path.with_suffix('.txt').name} beside it."
+            )
             continue
+        indexed_files += 1
         try:
             rel = str(pdf_path.relative_to(ABYSS_ROOT))
         except ValueError:
@@ -76,7 +82,7 @@ def process_pdfs(pdf_root: Path | None = None, index_path: Path | None = None) -
         os.chmod(out, 0o600)
     except OSError:
         pass
-    print(f"Index built: {len(meta)} chunks from {len(pdf_files)} PDFs")
+    print(f"Index built: {len(meta)} chunks from {indexed_files}/{len(pdf_files)} readable PDFs")
     return meta
 
 
