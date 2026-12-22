@@ -19,3 +19,8 @@ abyss_index.json
 .env
 *.pdf
 *.pdf
+
+# Decrypted secrets stay local; only the .enc files are committed
+/Abraxas.md
+/BACKUP_NOTES.txt
+/abyssai-site/api.php
