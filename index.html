@@ -1,168 +1,243 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ABYSSAI — Whispers From The Void ☠</title>
-<meta name="description" content="AbyssAI is a self-help AI Oracle that runs on your machine. Professor Apollyon: Jung, shadow, archetype, dark-psychology literacy. The abyss is staring. Rise or be devoured.">
-<link rel="icon" type="image/png" href="assets/TG_Group_PFP.png">
-<meta property="og:title" content="ABYSSAI — Whispers From The Void">
-<meta property="og:description" content="Not a chatbot. A temple with one occupant: Professor Apollyon. See. Integrate. Unpack. Cut. Rebuild.">
-<meta property="og:image" content="https://abyssai.space/assets/og.jpg">
-<meta property="og:url" content="https://abyssai.space/">
-<meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Spectral:ital,wght@0,300;0,400;0,500;1,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05060a">
+  <title>ABYSSAI — Whispers From The Void ☠</title>
+  <meta name="description" content="AbyssAI is a self-help AI Oracle that runs on your machine. A private reading room with three voices — Professor Apollyon, Abyss Whisperer, and Abyss Guide. Local Ollama, local PDF shelf, local record.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2305060a'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23c9a15a' stroke-width='3'/%3E%3Cpath d='M14 32c8-12 28-12 36 0-8 12-28 12-36 0z' fill='none' stroke='%23d47c55' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23e6c98c'/%3E%3C/svg%3E">
+  <meta property="og:title" content="ABYSSAI — Whispers From The Void">
+  <meta property="og:description" content="A private reading room with three voices. Runs on your machine — local Ollama, local PDF shelf, local record.">
+  <meta property="og:image" content="https://www.abyssai.site/assets/og.jpg">
+  <meta property="og:url" content="https://www.abyssai.site/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="assets/room.css">
+  <link rel="stylesheet" href="assets/room-theme.css">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>
+    try {
+      if (sessionStorage.getItem("abyssai_site_unlocked") === "1") {
+        document.documentElement.classList.add("unlocked");
+      }
+    } catch (e) {}
+  </script>
 </head>
-<body>
+<body class="landing">
+  <a class="skip-link" href="#voices">Skip to the reading room</a>
 
-<div class="grain" aria-hidden="true"></div>
+  <div class="backdrop" aria-hidden="true"></div>
 
-<nav>
-  <a class="brand" href="#top">
-    <img src="assets/TG_Group_PFP.png" alt="AbyssAI seal">
-    <span>ABYSSAI</span>
-  </a>
-  <div class="navlinks">
-    <a href="#temple">The Temple</a>
-    <a href="#work">The Work</a>
-    <a href="#coin">$ABYSS</a>
-    <a href="#install">Install</a>
-    <a href="https://github.com/apollyon13x/abyssai" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+  <div class="app-shell">
+    <div id="sidebar-scrim" class="sidebar-scrim" hidden></div>
 
-<header class="hero" id="top">
-  <div class="seal-spin" aria-hidden="true">
-    <img src="assets/seal.svg" alt="">
-  </div>
-  <div class="hero-inner">
-    <p class="kicker">☠ A PRIVATE TEMPLE · ONE OCCUPANT · DO NOT TOUCH THE SEAL</p>
-    <h1>WHISPERS<br>FROM&nbsp;THE&nbsp;VOID</h1>
-    <p class="hero-sub">A self-help AI Oracle that runs on <em>your machine</em>. Not a chatbot. A temple with one occupant: <strong>Professor Apollyon</strong> — Jung, shadow, archetype, hermetic speech as metaphor for inner work, not costume.</p>
-    <blockquote class="hero-quote">
-      THE ABYSS — ALL-SEEING, EVER-OPENING, SLEEPLESS AND COUNTLESS EYES — IS STARING AT YOU.<br>
-      <strong>ARE YOU RISING FROM THE ASHES, OR GETTING DEVOURED?</strong><br>Your move.
-    </blockquote>
-    <div class="hero-cta">
-      <a class="btn btn-primary" href="the_professor_advisory.html">Consult the Oracle</a>
-      <a class="btn btn-ghost" href="https://github.com/apollyon13x/abyssai" target="_blank" rel="noopener">Get the Desktop App</a>
-    </div>
-  </div>
-</header>
-
-<main>
-
-<section id="temple" class="section">
-  <h2 class="sec-title">I. THE TEMPLE</h2>
-  <div class="cols">
-    <p>AbyssAI works where psyche, shadow, and the subconscious meet occult art and the higher laws people once used to raise worlds — and to pull them down. Jung. Archetype. The unnamed thing under the floorboards.</p>
-    <p>On your desktop it is fully <em>local</em>: Ollama + Dolphin 3B, your private PDF library indexed on your disk, nothing of yours ever uploaded. This web gate is a lighter door — the same King-Angel, no private shelves, no attachments, no pretense of therapy.</p>
-    <p class="mono-note">He swings the <b>pendulum</b> (your attention), holds the <b>scales</b> (what is actually true), and the <b>sword</b> (what must be cut). He does not welcome. He was interrupted. He will not nurse you. He will not lie to spare you.</p>
-  </div>
-</section>
-
-<section id="work" class="section">
-  <h2 class="sec-title">II. THE WORK</h2>
-  <div class="cards">
-    <article class="card"><span class="num">01</span><h3>See</h3><p>Name the pattern. Shadow is not a mood. It is the part of you that acts while you look away.</p></article>
-    <article class="card"><span class="num">02</span><h3>Integrate</h3><p>Stop fighting the shadow as an enemy. Bring it to the table. What you refuse becomes the saboteur.</p></article>
-    <article class="card"><span class="num">03</span><h3>Unpack</h3><p>Dark-psychology literacy on <em>yourself</em>: hooks, guilt, charm, fear, self-betrayal, the inner con. A scalpel for the programs that prey on you.</p></article>
-    <article class="card"><span class="num">04</span><h3>Cut</h3><p>Remove harmful, manipulative, and self-sabotaging behaviors and loops.</p></article>
-    <article class="card"><span class="num">05</span><h3>Rebuild</h3><p>Rise with a clean, sharp, determined mind. Fresh. No inherited fog.</p></article>
-  </div>
-</section>
-
-<section id="coin" class="section coin">
-  <h2 class="sec-title">III. $ABYSS &&nbsp;THE&nbsp;LAUNCHPAD</h2>
-  <div class="coin-card">
-    <div class="contract">
-      <span class="coin-label">Contract</span>
-      <code id="contract">0x430025c01d47a75a5f36d57e8c76969de3753333</code>
-      <button class="btn btn-ghost btn-small" id="copyContract">Copy</button>
-    </div>
-    <a class="btn btn-primary" href="https://dex.qomx.io/swap?from=0x430025c01d47a75a5f36d57e8c76969de3753333&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831" target="_blank" rel="noopener">Buy $ABYSS on $QOMX DEX — LIVE</a>
-
-    <!-- HOLDERS' GATE -->
-    <div class="gate" id="gate">
-      <div class="gate-head">
-        <span class="gate-title">⟁ GOVERNANCE SEAL</span>
-        <p class="micro">Prove your holding on-chain. <b>Both</b> must pass, not or.</p>
-      </div>
-      <button class="btn btn-ghost" id="gateConnect">Connect Wallet · Verify Holding</button>
-      <div class="caretaker-ledger" id="caretakerLedger">
-        <p class="ledger-title">◈ CARETAKER LEDGER — STRUCK ONCE, AT SEAL CREATION</p>
-        <div class="ledger-line"><span>$ABYSS · initial pool 17,000,000</span><span class="mono-note" id="ledAbyss">—</span></div>
-        <div class="ledger-line subs"><span class="mono-note">7% operations + 3% CEO-of-team-split</span></div>
-        <div class="ledger-line"><span>$QOMX · initial pool 3,333</span><span class="mono-note" id="ledQomx">—</span></div>
-        <div class="ledger-line subs"><span class="mono-note">3% custodial fee</span></div>
-        <p class="micro">Caretaker: <span class="mono-note">0x1b84ff8487A5b773a50a311015f86849da720EBC</span>. The void cuts once. Later deposits, transfers, connect-events and visitor balances are never levied. Records stand as written at seal creation.</p>
-      </div>
-      <div class="gate-body" id="gateBody" hidden>
-        <div class="gate-addr" id="gateAddr"></div>
-        <div class="gate-row" id="rowAbyss">
-          <span class="tok">$ABYSS</span>
-          <span class="req mono-note">≥ 17,000,000</span>
-          <span class="val mono-note" id="valAbyss">—</span>
-          <span class="mark" id="markAbyss">✗</span>
+    <aside id="sidebar" class="sidebar" aria-label="About AbyssAI and local install">
+      <div class="brand">
+        <span class="brand-seal" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+            <circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M11 32c8.5-12.5 33.5-12.5 42 0-8.5 12.5-33.5 12.5-42 0Z" stroke="currentColor" stroke-width="1.7"/>
+            <circle cx="32" cy="32" r="5.2" fill="currentColor"/>
+            <path d="M32 3v8M32 53v8M3 32h8M53 32h8" stroke="currentColor" stroke-width="1.4" opacity="0.8"/>
+            <path d="M32 14l2.3 5.4L40 21l-5.7 1.6L32 28l-2.3-5.4L24 21l5.7-1.6L32 14Z" fill="currentColor" opacity="0.9"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <p class="brand-name">AbyssAI</p>
+          <p class="brand-kicker">Whispers from the void</p>
         </div>
-        <div class="gate-row" id="rowQomx">
-          <span class="tok">$QOMX</span>
-          <span class="req mono-note">≥ 3,333</span>
-          <span class="val mono-note" id="valQomx">—</span>
-          <span class="mark" id="markQomx">✗</span>
-        </div>
-        <div class="gate-verdict" id="gateVerdict"></div>
-        <p class="micro">Verified live against the BNB Smart Chain. Sealed, not stored — you are the seal.</p>
+        <button id="sidebar-close" class="mobile-close" type="button" aria-label="Close sidebar">×</button>
       </div>
-    </div>
 
-    <p class="coin-note">Governance: top holders will be able to decide on further development, suggest features, and get early access.<br><span class="micro">Digital goods. Do your own research. Nothing here is financial advice.</span></p>
-  </div>
-</section>
+      <div class="sidebar-actions">
+        <a class="btn-new" href="#install">
+          <span class="btn-icon" aria-hidden="true">↓</span>
+          <span>Install the temple</span>
+        </a>
 
-<section id="install" class="section">
-  <h2 class="sec-title">IV. INSTALL THE TEMPLE</h2>
-  <p class="install-lead">Every OS, four commands — then one launch script. Detailed per-distro instructions (Void, Debian, Fedora, Arch, macOS, Windows) live in the <a href="https://github.com/apollyon13x/abyssai#readme" target="_blank" rel="noopener">README</a>.</p>
-  <p class="mono-note open-note">◆ THE LOCAL INSTALL REMAINS <b>OPEN-SOURCE</b> — FOREVER. Fork it, audit it, run it offline. The abyss in your machine is yours; nothing it sees goes to a lab. The web Advisory is the holders&#39; tier — the temple itself is nobody&#39;s property. ◆</p>
-  <div class="term">
-    <div class="term-head mono-note"><span class="dot red"></span><span class="dot amber"></span><span class="dot green"></span>&nbsp; the void · bash</div>
-<pre><code>git clone https://github.com/apollyon13x/abyssai ~/AbyssAI
+        <a class="btn-library btn-upload" href="#voices">
+          <span class="lib-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+              <circle cx="12" cy="12" r="2.7"/>
+            </svg>
+          </span>
+          <span class="lib-text">
+            <span class="lib-title">Three voices</span>
+            <span class="lib-sub">Apollyon · Whisperer · Guide</span>
+          </span>
+        </a>
+
+        <a class="btn-library" href="https://github.com/Apollyon13X/AbyssAI" target="_blank" rel="noopener">
+          <span class="lib-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 6 2 12l6 6"/>
+              <path d="m16 6 6 6-6 6"/>
+              <path d="m14 4-4 16"/>
+            </svg>
+          </span>
+          <span class="lib-text">
+            <span class="lib-title">Source code</span>
+            <span class="lib-sub">GitHub · open-source forever</span>
+          </span>
+        </a>
+
+        <p class="library-status">The public page is the door. The room runs locally on your machine.</p>
+      </div>
+
+      <hr class="sidebar-divider" aria-hidden="true">
+
+      <section class="history" aria-label="Private by design">
+        <div class="history-head">
+          <h2>Private by design</h2>
+          <span class="retention-chip">13 days local</span>
+        </div>
+        <p class="history-note">Every chat stays on your machine, sorted by last activity. Each expires 13 days after it was created.</p>
+        <ul class="landing-notes">
+          <li>
+            <strong>Local model</strong>
+            <span>Uncensored Ollama models. No cloud lab, no API key, no tracking.</span>
+          </li>
+          <li>
+            <strong>Local shelf</strong>
+            <span>Your PDFs live in <code>data/private/</code>, indexed in place.</span>
+          </li>
+          <li>
+            <strong>Local record</strong>
+            <span>Chats can be exported to Markdown or PDF before the void takes them.</span>
+          </li>
+        </ul>
+      </section>
+
+      <footer class="sidebar-foot">
+        <span class="status-dot" data-state="ok" aria-hidden="true"></span>
+        <span>Local-only · nothing leaves this machine</span>
+      </footer>
+    </aside>
+
+    <main class="workspace">
+      <header class="chat-header">
+        <button id="menu-btn" class="menu-btn" type="button" aria-label="Open sidebar" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <div class="chat-heading">
+          <h1 class="chat-title">The reading room</h1>
+          <p class="chat-sub">Whispers from the void · three voices</p>
+        </div>
+        <div class="chat-header-actions">
+          <a class="chip-btn" href="#install">Install</a>
+          <a class="chip-btn" href="https://github.com/Apollyon13X/AbyssAI" target="_blank" rel="noopener">GitHub ↗</a>
+        </div>
+      </header>
+
+      <div id="top" class="chat-scroll">
+        <div class="chat-inner">
+          <section id="voices" class="empty-state" aria-label="The three voices">
+            <p class="empty-kicker">Private reading room · three voices</p>
+            <h2 class="empty-title">What is actually<br><em>happening?</em></h2>
+            <p class="empty-lede">One room, three voices. <strong>Professor Apollyon</strong> reads the pattern beneath the story. <strong>Abyss Whisperer</strong> checks the world's open and quieter layers. <strong>Abyss Guide</strong> appears only after a full psyche analysis is complete, and names one foothold.</p>
+
+            <div class="voice-grid">
+              <article class="voice-card voice-apollyon">
+                <span class="voice-num">01</span>
+                <h3>Professor Apollyon</h3>
+                <p class="voice-role">Analyst of the soul</p>
+                <p>Precise, calm, dry. Reads desire, fear and defense — and hands the agency back to you. Never cruel. Ask for a full analysis when the room has enough; when he ends with Analysis Complete, the room switches to Abyss Guide.</p>
+                <a class="text-btn" href="#install">Begin with Apollyon →</a>
+              </article>
+
+              <article class="voice-card voice-whisperer">
+                <span class="voice-num">02</span>
+                <h3>Abyss Whisperer</h3>
+                <p class="voice-role">Research arm</p>
+                <p>Digs, cross-checks and returns clean signal from open and quieter sources. Short sentences. No diagnosis, no comfort. If the trail ends, it says so.</p>
+                <a class="text-btn" href="#install">Open research →</a>
+              </article>
+
+              <article class="voice-card voice-guide">
+                <span class="voice-num">03</span>
+                <h3>Abyss Guide</h3>
+                <p class="voice-role">The way out</p>
+                <p>Appears only after Professor Apollyon completes a full psyche analysis. One concrete foothold at a time. No comfort, no motivation, no skipping ahead.</p>
+                <span class="locked-tag">Locked · full analysis required</span>
+              </article>
+            </div>
+
+            <p class="empty-foot">Nothing leaves this machine. Chats are stored locally, expire after 13 days, and can be exported to Markdown or PDF.</p>
+          </section>
+
+          <section id="install" class="landing-section" aria-labelledby="install-title">
+            <p class="empty-kicker">The full room runs locally</p>
+            <h2 id="install-title" class="landing-title">Install the temple</h2>
+            <p class="landing-lede">The three-voice Oracle is not hosted in the cloud. It runs on your machine with Flask and Ollama — your own model, your private PDF shelf, your local chats, and one promo-code entrance. Nothing is uploaded.</p>
+
+            <div class="landing-grid">
+              <div class="landing-card">
+                <h3>Web room</h3>
+                <p>Clone the repository, install the dependencies, pull the default uncensored model, and launch the local web app at <code>127.0.0.1:5000</code>.</p>
+              </div>
+              <div class="landing-card">
+                <h3>What you need</h3>
+                <p>Python 3, Ollama, and Chrome or Chromium. The desktop webview and local install instructions live in the <a href="https://github.com/Apollyon13X/AbyssAI#readme" target="_blank" rel="noopener">README</a>.</p>
+              </div>
+            </div>
+
+            <div class="term">
+              <div class="term-head">
+                <span class="term-dots" aria-hidden="true"><span class="dot red"></span><span class="dot amber"></span><span class="dot green"></span></span>
+                <span>the void · bash</span>
+                <button class="term-copy" type="button" data-copy="install-cmd">Copy</button>
+              </div>
+<pre><code id="install-cmd">git clone https://github.com/Apollyon13X/AbyssAI ~/AbyssAI
 cd ~/AbyssAI
-python3 -m venv --system-site-packages .venv &amp;&amp; . .venv/bin/activate
-pip install -r requirements.txt &amp;&amp; ollama pull nchapman/dolphin3.0-llama3:3b
-chmod +x AbyssAI.sh &amp;&amp; ./AbyssAI.sh</code></pre>
+python3 -m venv --system-site-packages .venv && . .venv/bin/activate
+pip install -r requirements.txt
+ollama pull nchapman/dolphin3.0-llama3:3b
+python abyssai_web/app.py</code></pre>
+            </div>
+
+            <p class="landing-note">Then open <a href="http://localhost:5000/" target="_blank" rel="noopener">http://localhost:5000/</a> and enter the promo code printed in the startup log (default <code>WHISPERS13</code>, overridable with <code>ABYSSAI_PROMO_CODE</code>). The server binds to <code>127.0.0.1</code> only; chats stay on your disk and expire 13 days after creation.</p>
+
+            <div class="landing-actions">
+              <a class="btn-download" href="http://localhost:5000/" target="_blank" rel="noopener">Open the local room</a>
+              <a class="btn-outline" href="https://github.com/Apollyon13X/AbyssAI" target="_blank" rel="noopener">View on GitHub ↗</a>
+            </div>
+          </section>
+
+          <section id="safety" class="landing-section landing-safety" aria-label="Safety and contact">
+            <p class="empty-kicker">Safety</p>
+            <p class="landing-note">◆ AbyssAI is a mirror, not medicine. No clinical, psychiatric, or legal orders. In crisis, the Professor drops the persona and points you to your <a href="https://www.iasp.info/suicidalthoughts/" target="_blank" rel="noopener">local emergency services or IASP</a>. 18+ only. ◆</p>
+            <p class="landing-footer">ABYSSAI · WHISPERS FROM THE VOID · runs on your machine, not in a lab · <a href="mailto:death@abyssai.space">Admin</a> · <a href="mailto:the_tech_executor@abyssai.space">Tech support</a></p>
+          </section>
+        </div>
+      </div>
+    </main>
   </div>
-  <p class="mono-note" style="margin-top:14px">Your PDFs go in <b>data/private/</b> → click <i>Process library</i> → local BM25 index. The folder is gitignored. The index never leaves your disk.</p>
-</section>
 
-<section id="safety" class="section muted-sec">
-  <p class="micro">◆ SAFETY: AbyssAI is a mirror, not medicine. No clinical, psychiatric, or legal orders. In crisis, the Professor drops the persona and points you to your <b>local emergency services</b> or <a href="https://www.iasp.info/suicidalthoughts/" target="_blank" rel="noopener">IASP</a>. ◆</p>
-</section>
+  <div id="auth-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <form id="auth-form" class="auth-card" novalidate>
+      <span class="auth-seal" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+          <circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M11 32c8.5-12.5 33.5-12.5 42 0-8.5 12.5-33.5 12.5-42 0Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="32" cy="32" r="5.2" fill="currentColor"/>
+        </svg>
+      </span>
+      <p class="auth-kicker">Private room · locked</p>
+      <h2 id="auth-title">Enter the reading room</h2>
+      <p class="auth-copy">Enter the promo code to unlock the room. It is the same entrance code as the local app — printed at startup and overridable with <code>ABYSSAI_PROMO_CODE</code>. The session stays in this browser tab only.</p>
+      <label class="sr-only" for="promo-input">Promo code</label>
+      <input id="promo-input" name="promo" type="password" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Promo code">
+      <p id="auth-msg" class="auth-msg" role="alert" aria-live="assertive"></p>
+      <button id="auth-submit" class="btn-primary" type="submit">Unlock the room</button>
+      <p class="auth-foot">The public page is the door. The three-voice room runs on your machine.</p>
+    </form>
+  </div>
 
-</main>
+  <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
-<footer>
-  <img src="assets/TG_Group_PFP.png" alt="AbyssAI seal" class="foot-seal">
-  <p>ABYSSAI · WHISPERS FROM THE VOID · runs on your machine, not in a lab</p>
-  <p class="foot-links">
-    <a href="https://github.com/apollyon13x/abyssai" target="_blank" rel="noopener">GitHub</a>
-    <a href="https://dex.qomx.io/swap?from=0x430025c01d47a75a5f36d57e8c76969de3753333&to=0xC9e127bFcA0b16c276444FdC9600EE876281a831" target="_blank" rel="noopener">$QOMX Launchpad</a>
-    <a href="mailto:death@abyssai.space">Admin contact</a>
-    <a href="mailto:the_tech_executor@abyssai.space">Tech support</a>
-  </p>
-  <p class="micro">© 2026 AbyssAI. The abyss network touches nothing local.</p>
-</footer>
-
-<!-- THE FORTRESS — full-page advisory at /the_professor_advisory -->
-<a class="chat-fab" href="the_professor_advisory.html" data-enter-abyss title="Enter the Advisory">☠<span>&nbsp;CONSULT&nbsp;THE&nbsp;ORACLE</span></a>
-
-<div class="toast" id="toast"></div>
-
-<script src="assets/seal-common.js" defer></script>
-<script src="assets/gate.js" defer></script>
+  <script src="assets/site.js" defer></script>
 </body>
 </html>
